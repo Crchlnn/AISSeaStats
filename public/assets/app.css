@@ -243,6 +243,9 @@ button.chip-filter.off { opacity: .6; }
 
 /* Footer */
 .footer { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; padding: 24px 16px 32px; }
+.footer .exports { flex-basis: 100%; text-align: center; }
+.export-form { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-end; }
+.export-form .field { min-width: 0; }
 
 /* Vessel dialog */
 .vessel-dialog {

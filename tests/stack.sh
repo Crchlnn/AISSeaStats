@@ -58,6 +58,8 @@ curl -s "$BASE/api.php?q=summary" | grep -q '"active_now":1' || fail "vessel not
 for q in records signal constellation "constellation&mode=ports" "remarkable&tag=military"; do
   curl -fs "$BASE/api.php?q=$q" > /dev/null || fail "API $q"
 done
+curl -fs "$BASE/export.php?what=vessels" | grep -q '^.*mmsi,name' || fail "vessels export"
+curl -fs "$BASE/export.php?what=range" | grep -q '"FeatureCollection"' || fail "range export"
 ok "ingestion and API"
 
 # Admin login and page.

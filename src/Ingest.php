@@ -60,8 +60,11 @@ final class Ingest
     /** @var array<int, array{0: int, 1: int, 2: int, 3: string}> */
     private array $debugRows = [];
 
-    /** @var array{received:int, accepted:int, rejected_positions:int, vessels:int} */
-    private array $stats = ['received' => 0, 'accepted' => 0, 'rejected_positions' => 0, 'unconfirmed_range' => 0, 'vessels' => 0];
+    /** Reasons a message or a position is left out (1.2.2), as reported by process() and kept in the ingest log. */
+    public const REJECT_REASONS = ['mmsi', 'time', 'invalid', 'range', 'speed'];
+
+    /** @var array{received:int, accepted:int, rejected_positions:int, unconfirmed_range:int, vessels:int, rejected:array<string, int>} */
+    private array $stats = ['received' => 0, 'accepted' => 0, 'rejected_positions' => 0, 'unconfirmed_range' => 0, 'vessels' => 0, 'rejected' => []];
 
     public function __construct(?int $now = null)
     {
@@ -133,21 +136,24 @@ final class Ingest
     {
         $this->stats['received'] = count($msgs);
         $byMmsi = [];
+        // 1.2.2: each message is checked on its own; a bad one is counted with its reason, the others are kept.
         foreach ($msgs as $m) {
             $mmsi = isset($m['mmsi']) && is_numeric($m['mmsi']) ? (int) $m['mmsi'] : 0;
             if ($mmsi < 1 || $mmsi > 999999999) {
+                $this->reject('mmsi');
                 continue;
             }
             $m['_ts'] = $this->timestamp($m);
             if ($m['_ts'] === null) {
+                $this->reject('time');
                 continue;
             }
-            $byMmsi[$mmsi][] = $m;
             if ($this->debugMmsi !== null && ($this->debugAll || isset($this->debugMmsi[$mmsi]))) {
                 $type = isset($m['type']) && is_numeric($m['type']) ? max(0, min(255, (int) $m['type'])) : 0;
                 $this->debugRows[] = [(int) $m['_ts'], $mmsi, $type, Debug::encode($m)];
                 Debug::mirror($m, $mmsi, $type);
             }
+            $byMmsi[$mmsi][] = self::flat($m);
         }
         if ($byMmsi === []) {
             return $this->stats;
@@ -169,7 +175,11 @@ final class Ingest
                 $this->loadVessels(array_keys($byMmsi));
                 foreach ($byMmsi as $mmsi => $list) {
                     foreach ($list as $m) {
-                        $this->handle($mmsi, $m);
+                        try {
+                            $this->handle($mmsi, $m);
+                        } catch (\TypeError | \ValueError | \ArithmeticError) {
+                            $this->reject('invalid'); // a malformed field: this message only
+                        }
                     }
                 }
                 $this->flush();
@@ -191,6 +201,44 @@ final class Ingest
         }
         $this->stats['vessels'] = count($byMmsi);
         return $this->stats;
+    }
+
+    private function reject(string $reason): void
+    {
+        $this->stats['rejected'][$reason] = ($this->stats['rejected'][$reason] ?? 0) + 1;
+    }
+
+    /**
+     * Keep the top-level scalar fields of a message: AIS-catcher only nests values we do not read
+     * (binary payloads), and a nested value where a number is expected must not stop the batch.
+     * @param array<string, mixed> $m
+     * @return array<string, mixed>
+     */
+    public static function flat(array $m): array
+    {
+        foreach ($m as $k => $val) {
+            if ($val !== null && !is_scalar($val)) {
+                unset($m[$k]);
+            } elseif (is_float($val) && !is_finite($val)) {
+                unset($m[$k]);
+            }
+        }
+        return $m;
+    }
+
+    /**
+     * Reasons as stored in the ingest log: "range:3,speed:1", null when nothing was left out.
+     * @param array<string, int> $rejected
+     */
+    public static function rejectedSummary(array $rejected): ?string
+    {
+        $parts = [];
+        foreach (self::REJECT_REASONS as $r) {
+            if (($rejected[$r] ?? 0) > 0) {
+                $parts[] = $r . ':' . (int) $rejected[$r];
+            }
+        }
+        return $parts === [] ? null : implode(',', $parts);
     }
 
     /** Errors after which the whole transaction can simply be run again. */
@@ -277,7 +325,7 @@ final class Ingest
                 'mmsi' => $mmsi, 'name' => null, 'callsign' => null, 'imo' => null, 'eni' => null,
                 'shiptype' => null, 'vclass' => '', 'length_m' => null, 'beam_m' => null, 'draught_m' => null,
                 'country' => null, 'destination' => null, 'eta' => null, 'first_seen' => $ts, 'last_seen' => $ts,
-                'msgs' => 0, 'passages' => 0, 'max_dist_nm' => null, 'max_speed_kn' => null,
+                'msgs' => 0, 'passages' => 0, 'max_dist_nm' => null, 'max_speed_kn' => null, 'max_speed_ts' => null,
                 'last_lat' => null, 'last_lon' => null, 'last_pos_ts' => null, 'last_sog' => null,
                 'last_cog' => null, 'last_signal' => null, 'cur_passage_id' => null, 'static_updated' => 0,
                 'pusher' => 0, 'aid_type' => null, '_new' => true,
@@ -381,6 +429,7 @@ final class Ingest
             $dist = Geo::distanceNm($this->stLat, $this->stLon, $lat, $lon);
             if ($dist > $this->maxRange) {
                 $this->stats['rejected_positions']++;
+                $this->reject('range');
                 return;
             }
             $brg = Geo::bearing($this->stLat, $this->stLon, $lat, $lon);
@@ -398,6 +447,7 @@ final class Ingest
                 $implied = $step / ($dt / 3600);
                 if ($implied > $maxKn) {
                     $this->stats['rejected_positions']++;
+                    $this->reject('speed');
                     return;
                 }
             }
@@ -429,6 +479,7 @@ final class Ingest
         }
         if ($sog !== null && !$isAir && $sog <= 60 && ($v['max_speed_kn'] === null || $sog > (float) $v['max_speed_kn'])) {
             $v['max_speed_kn'] = round($sog, 1);
+            $v['max_speed_ts'] = $ts;
         }
 
         $minute = intdiv($ts, 60);
@@ -461,7 +512,7 @@ final class Ingest
             // Signal level by distance (1.2.0): bins of 2 NM, eight directions of 45°.
             $sig = isset($m['signalpower']) && is_numeric($m['signalpower']) ? (float) $m['signalpower'] : null;
             if ($sig !== null && $sig > -200 && $sig < 100) {
-                $bk = $day . '|' . min(150, (int) floor($dist / 2)) . '|' . ((int) floor(fmod($brg + 22.5, 360.0) / 45) % 8); // 0 = N (337.5° to 22.5°), 1 = NE…
+                $bk = $day . '|' . min(Insights::SIGNAL_LAST_BIN, (int) floor($dist / 2)) . '|' . ((int) floor(fmod($brg + 22.5, 360.0) / 45) % 8); // 0 = N (337.5° to 22.5°), 1 = NE…
                 $sb = &$this->sigBand[$bk];
                 $sb ??= ['n' => 0, 'sum' => 0.0, 'min' => $sig, 'max' => $sig];
                 $sb['n']++;
@@ -499,7 +550,13 @@ final class Ingest
     private function handleStatic(array &$v, array $m, int $type, int $ts): void
     {
         $changed = false;
-        $set = static function (string $col, mixed $val) use (&$v, &$changed): void {
+        // 1.2.2: a static message older than the last change (late batch, second receiver) only fills gaps:
+        // it never replaces a newer name, destination or size.
+        $late = $ts < (int) $v['static_updated'];
+        $set = static function (string $col, mixed $val) use (&$v, &$changed, $late): void {
+            if ($late && $v[$col] !== null && $v[$col] !== '') {
+                return;
+            }
             if ($val !== null && $val !== '' && $v[$col] != $val) {
                 $v[$col] = $val;
                 $changed = true;
@@ -527,7 +584,7 @@ final class Ingest
             $dest = self::cleanText($m['destination'] ?? null, 32);
             // History of destinations (1.2.0): a real change only, not "FR SML" -> "FRSML".
             $norm = static fn (?string $d): string => strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', (string) $d));
-            if ($dest !== null && $v['destination'] !== null && $norm($dest) !== '' && $norm((string) $v['destination']) !== ''
+            if (!$late && $dest !== null && $v['destination'] !== null && $norm($dest) !== '' && $norm((string) $v['destination']) !== ''
                 && $norm($dest) !== $norm((string) $v['destination'])) {
                 $this->destChanges[] = [$ts, (int) $v['mmsi'], (string) $v['destination'], $dest];
             }
@@ -576,11 +633,13 @@ final class Ingest
             }
             // Push-tows and pushers (1.2.1): the declared length is often the convoy's.
             if (isset($m['shiptype']) && is_numeric($m['shiptype']) && self::eriIsPusher((int) $m['shiptype'])) {
-                $set('pusher', 1);
+                $v['pusher'] = 1; // a lasting mark, whatever the order of the messages
             }
         }
-        if ($changed) {
-            $v['static_updated'] = $ts;
+        // Time of the newest static message, changed or not: what is older than it is a late message.
+        $static = in_array($type, [5, 19, 21, 24], true) || ($type === 8 && (int) ($m['dac'] ?? 0) === 200 && (int) ($m['fid'] ?? 0) === 10);
+        if ($static || $changed) {
+            $v['static_updated'] = max((int) $v['static_updated'], $ts);
         }
     }
 
@@ -617,8 +676,8 @@ final class Ingest
         $id = (int) Db::pdo()->lastInsertId();
         $this->passages[$id] = [
             'id' => $id, 'mmsi' => $mmsi, 'start_ts' => $ts, 'end_ts' => $ts, 'entry_lat' => null,
-            'entry_lon' => null, 'exit_lat' => null, 'exit_lon' => null, 'moved_nm' => 0,
-            'max_dist_nm' => null, 'msgs' => 0, 'exit_ts' => 0, '_dirty' => true,
+            'entry_lon' => null, 'exit_lat' => null, 'exit_lon' => null, 'exit_ts' => null, 'moved_nm' => 0,
+            'max_dist_nm' => null, 'msgs' => 0, '_dirty' => true,
         ];
         return $id;
     }
@@ -646,18 +705,18 @@ final class Ingest
                 $v['first_seen'], $v['last_seen'], $v['msgs'], $v['passages'], $v['max_dist_nm'],
                 $v['max_speed_kn'], $v['last_lat'], $v['last_lon'], $v['last_pos_ts'], $v['last_sog'],
                 $v['last_cog'], $v['last_signal'], $v['cur_passage_id'], $v['static_updated'],
-                (int) ($v['pusher'] ?? 0), $v['aid_type'] ?? null,
+                (int) ($v['pusher'] ?? 0), $v['aid_type'] ?? null, $v['max_speed_ts'] ?? null,
             ];
         }
         $cols = ['mmsi', 'name', 'callsign', 'imo', 'eni', 'shiptype', 'vclass', 'length_m', 'beam_m', 'draught_m',
             'country', 'destination', 'eta', 'first_seen', 'last_seen', 'msgs', 'passages', 'max_dist_nm',
             'max_speed_kn', 'last_lat', 'last_lon', 'last_pos_ts', 'last_sog', 'last_cog', 'last_signal',
-            'cur_passage_id', 'static_updated', 'pusher', 'aid_type'];
+            'cur_passage_id', 'static_updated', 'pusher', 'aid_type', 'max_speed_ts'];
         $upd = implode(', ', array_map(static fn ($c) => "$c = VALUES($c)", array_slice($cols, 1)));
         self::bulk('INSERT INTO vessel (' . implode(',', $cols) . ') VALUES %s ON DUPLICATE KEY UPDATE ' . $upd, $vrows);
 
         $st = Db::pdo()->prepare(
-            'UPDATE passage SET end_ts = ?, msgs = ?, entry_lat = ?, entry_lon = ?, exit_lat = ?, exit_lon = ?,
+            'UPDATE passage SET end_ts = ?, msgs = ?, entry_lat = ?, entry_lon = ?, exit_lat = ?, exit_lon = ?, exit_ts = ?,
              moved_nm = ?, max_dist_nm = ? WHERE id = ?'
         );
         foreach ($this->passages as $id => $p) {
@@ -665,7 +724,7 @@ final class Ingest
                 continue;
             }
             $st->execute([$p['end_ts'], $p['msgs'], $p['entry_lat'], $p['entry_lon'], $p['exit_lat'],
-                $p['exit_lon'], $p['moved_nm'], $p['max_dist_nm'], $id]);
+                $p['exit_lon'], $p['exit_ts'], $p['moved_nm'], $p['max_dist_nm'], $id]);
         }
 
         $rows = [];

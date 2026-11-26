@@ -10,6 +10,7 @@ declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
 
 use AISSeaStats\Alert;
+use AISSeaStats\DataReset;
 use AISSeaStats\Db;
 use AISSeaStats\Geo;
 use AISSeaStats\Ingest;
@@ -45,6 +46,12 @@ check('sector labels', Geo::sectorLabel(0) === 'N' && Geo::sectorLabel(44) === '
 check('sentinel position rejected', !Geo::validPosition(91, 181));
 check('null island rejected', !Geo::validPosition(0, 0));
 check('valid position', Geo::validPosition('49.1', '6.2'));
+
+// Exports (1.2.2)
+check('csv injection guarded', AISSeaStats\Export::csvLine(['=HYPERLINK("x")', -12.5, null, 'A,B', '@x', 7])
+    === "\"'=HYPERLINK(\"\"x\"\")\",-12.5,,\"A,B\",'@x,7\r\n");
+[$dLat, $dLon] = Geo::destination(51.9, 4.4, 90, 30);
+check('geo destination round trip', abs(Geo::distanceNm(51.9, 4.4, $dLat, $dLon) - 30) < 0.01 && abs(Geo::bearing(51.9, 4.4, $dLat, $dLon) - 90) < 0.5);
 
 // Ingest helpers
 check('IMO checksum valid', Ingest::validImo(9074729));
@@ -314,6 +321,55 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     check('far range in polar', (float) Db::value('SELECT MAX(max_dist_nm) FROM range_polar') > 480);
     $r3 = (new Ingest($now + 6 * 3600))->process([['mmsi' => 227000002, 'type' => 1, 'rxuxtime' => $now + 6 * 3600, 'lat' => -40.0, 'lon' => 4.4792]]);
     check('beyond max range rejected', $r3['rejected_positions'] === 1);
+    check('rejection reason range', ($r3['rejected']['range'] ?? 0) === 1 && Ingest::rejectedSummary($r3['rejected']) === 'range:1');
+    // 1.2.2: each message is checked on its own. A bad MMSI, a too old message or a nested value where a number is
+    // expected are counted with their reason; the rest of the batch is kept.
+    $t1 = $now + 7 * 3600;
+    $r4 = (new Ingest($t1))->process([
+        ['mmsi' => 0, 'type' => 1, 'rxuxtime' => $t1],
+        ['mmsi' => 900000051, 'type' => 1, 'rxuxtime' => $t1 - 500 * 86400, 'lat' => 51.95, 'lon' => 4.48],
+        ['mmsi' => 900000051, 'type' => 1, 'rxuxtime' => $t1, 'lat' => ['x' => 1], 'lon' => 4.48, 'speed' => [1]],
+        ['mmsi' => 900000051, 'type' => 5, 'rxuxtime' => $t1, 'shipname' => 'KEPT', 'to_bow' => ['a'], 'to_stern' => 10],
+        ['mmsi' => 900000052, 'type' => 1, 'rxuxtime' => $t1, 'lat' => 51.95, 'lon' => 4.48, 'signalpower' => INF],
+    ]);
+    check('bad messages rejected one by one', $r4['accepted'] === 3 && ($r4['rejected']['mmsi'] ?? 0) === 1
+        && ($r4['rejected']['time'] ?? 0) === 1 && Ingest::rejectedSummary($r4['rejected']) === 'mmsi:1,time:1'
+        && Db::value('SELECT name FROM vessel WHERE mmsi = 900000051') === 'KEPT'
+        && Db::value('SELECT length_m FROM vessel WHERE mmsi = 900000051') === null
+        && (int) Db::value('SELECT COUNT(*) FROM vessel WHERE mmsi = 900000052') === 1);
+    check('nested values dropped', Ingest::flat(['mmsi' => 1, 'lat' => [1], 'x' => null, 'y' => NAN]) === ['mmsi' => 1, 'x' => null]);
+    // 1.2.2: a late static message (older than the last one received) only fills gaps.
+    $r5 = static fn (int $t, array $m): array => (new Ingest($t1 + 600))->process([$m + ['mmsi' => 900000053, 'rxuxtime' => $t]]);
+    $r5($t1 + 300, ['type' => 5, 'shipname' => 'NEW NAME', 'destination' => 'ROTTERDAM']);
+    $r5($t1 + 100, ['type' => 5, 'shipname' => 'OLD NAME', 'destination' => 'ANTWERP', 'to_bow' => 50, 'to_stern' => 20]);
+    $lv = Db::one('SELECT name, destination, length_m FROM vessel WHERE mmsi = 900000053');
+    check('late static does not overwrite', $lv['name'] === 'NEW NAME' && $lv['destination'] === 'ROTTERDAM' && (int) $lv['length_m'] === 70
+        && (int) Db::value('SELECT COUNT(*) FROM destination_change WHERE mmsi = 900000053') === 0);
+    $r5($t1 + 400, ['type' => 5, 'shipname' => 'NEWER', 'destination' => 'HAMBURG']);
+    check('newer static still updates', Db::value('SELECT name FROM vessel WHERE mmsi = 900000053') === 'NEWER'
+        && (int) Db::value('SELECT COUNT(*) FROM destination_change WHERE mmsi = 900000053') === 1);
+    // 1.2.2: the exit of a passage never goes back in time, even when the late position comes in a later batch.
+    $pos = static fn (int $t, float $lat): array => ['mmsi' => 900000054, 'type' => 1, 'rxuxtime' => $t, 'lat' => $lat, 'lon' => 4.48, 'speed' => 5];
+    (new Ingest($t1 + 300))->process([$pos($t1, 51.90), $pos($t1 + 300, 51.92)]);
+    (new Ingest($t1 + 360))->process([$pos($t1 + 120, 51.91)]);
+    $lp = Db::one('SELECT exit_lat, exit_ts, end_ts FROM passage WHERE mmsi = 900000054');
+    check('passage exit monotonic across batches', (float) $lp['exit_lat'] === 51.92 && (int) $lp['exit_ts'] === $t1 + 300 && (int) $lp['end_ts'] === $t1 + 300);
+    $hk = Destinations::canonical('HAMBURG', Destinations::map());
+    check('port list from destination history', array_column(AISSeaStats\Insights::portVessels($hk, $t1), 'mmsi') == [900000053]
+        && AISSeaStats\Insights::portVessels('NOWHERE', $t1) === []);
+    check('top speed dated', (int) Db::value('SELECT max_speed_ts FROM vessel WHERE mmsi = 900000054') === $t1);
+    // 1.2.2: deleting a vessel removes its range records too and recomputes the hourly furthest distance.
+    $tg = $t1 + 900;
+    (new Ingest($tg))->process([['mmsi' => 900000055, 'type' => 1, 'rxuxtime' => $tg, 'lat' => 52.40, 'lon' => 4.48]]);
+    (new Ingest($tg + 60))->process([['mmsi' => 900000055, 'type' => 1, 'rxuxtime' => $tg + 60, 'lat' => 52.401, 'lon' => 4.48]]);
+    $hg = intdiv($tg, 3600) * 3600;
+    $before = (float) Db::value('SELECT max_dist_nm FROM stats_hourly WHERE hour_ts = ?', [$hg]);
+    check('delete vessel known', DataReset::vessel(900000055) && !DataReset::vessel(900000055));
+    $after = Db::value('SELECT max_dist_nm FROM stats_hourly WHERE hour_ts = ?', [$hg]);
+    check('delete vessel clears its traces', $before > 25 && ($after === null || (float) $after < 5)
+        && (int) Db::value('SELECT COUNT(*) FROM range_polar WHERE mmsi = 900000055') === 0
+        && (int) Db::value('SELECT COUNT(*) FROM passage WHERE mmsi = 900000055') === 0
+        && (int) Db::value('SELECT COUNT(*) FROM position WHERE mmsi = 900000055') === 0);
     // Destinations grouped in SQL with the dictionary.
     Db::run("UPDATE vessel SET destination = 'SAINT-MALO' WHERE mmsi = 244030470");
     Db::run("UPDATE vessel SET destination = 'Q' WHERE mmsi = 227000001");
@@ -781,6 +837,35 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
             && ($one['availability_topic'] ?? '') === MqttPublisher::base($mc) . '/availability' && ($one['expire_after'] ?? 0) === 180);
         $disc2 = MqttPublisher::discovery(['expire_after' => 90] + $mc);
         check('mqtt expire setting', (json_decode((string) reset($disc2), true)['expire_after'] ?? 0) === 90);
+        // 1.2.2: after a change of prefix or of discovery prefix, the old retained topics are deleted.
+        $renamed = ['prefix' => 'aisseastats-renamed', 'discovery_prefix' => 'ha-renamed'] + $mc;
+        $stale = MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), $renamed);
+        check('mqtt stale topics on rename', in_array(MqttPublisher::base($mc) . '/state', $stale, true) && count($stale) === 11
+            && MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), $mc) === []
+            && count(MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), ['discovery' => false] + $mc)) === 9);
+        $retained = static function (string $topic) use ($mqHost, $mqPort, $pk): string {
+            $fp = stream_socket_client('tcp://' . $mqHost . ':' . $mqPort, $en, $es, 5);
+            fwrite($fp, $pk(0x10, Mqtt::str('MQTT') . chr(4) . chr(2) . pack('n', 30) . Mqtt::str('aisseastats-test-sub2')));
+            fread($fp, 4);
+            fwrite($fp, $pk(0x82, pack('n', 1) . Mqtt::str($topic) . chr(0)));
+            stream_set_timeout($fp, 1);
+            $buf = '';
+            $end = microtime(true) + 1;
+            while (microtime(true) < $end) {
+                $chunk = fread($fp, 8192);
+                if ($chunk === false || $chunk === '') { break; }
+                $buf .= $chunk;
+            }
+            fclose($fp);
+            return $buf;
+        };
+        Settings::set('mqtt', $renamed);
+        $pub->tick(time());
+        check('mqtt old topics cleaned', !str_contains($retained(MqttPublisher::base($mc) . '/state'), 'vessels_today')
+            && str_contains($retained(MqttPublisher::base($renamed) . '/state'), 'vessels_today')
+            && !str_contains($retained((string) array_key_first($disc)), 'unique_id'));
+        Settings::set('mqtt', $mc);
+        $pub->tick(time());
         $pub->shutdown(); // worker stopping (1.2.1)
         check('mqtt shutdown', MqttPublisher::test($mc) === null);
         Settings::set('mqtt', ['enabled' => false]);

@@ -182,4 +182,25 @@ curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | grep -q 'value="logout"' || fail
 # The public page gives anonymous visitors no session cookie.
 curl -s -D - -o /dev/null "$BASE/" | grep -qi '^set-cookie: aisseastats' && fail "anonymous visitor got a session"
 
+# 1.2.2: exports. Vessels, daily statistics and range are public; passages and tracks need the admin session.
+curl -s "$BASE/export.php?what=vessels&days=30" | head -1 | grep -q 'mmsi,name,callsign' || fail "vessels CSV export"
+curl -s "$BASE/export.php?what=vessels&format=json&days=30" | grep -q '"rows":\[{"mmsi":' || fail "vessels JSON export"
+curl -s "$BASE/export.php?what=daily&days=30" | head -1 | grep -q 'day,vessels,new_vessels' || fail "daily CSV export"
+curl -s "$BASE/export.php?what=range&days=30" | grep -q '"type":"FeatureCollection".*"Polygon"' || fail "range GeoJSON export"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/export.php?what=tracks")" = "403" ] || fail "tracks export not reserved to the admin"
+curl -s -c "$JAR" -b "$JAR" "$BASE/export.php?what=tracks&days=30" | grep -q '"type":"MultiLineString"' || fail "tracks GeoJSON export"
+curl -s -c "$JAR" -b "$JAR" "$BASE/export.php?what=passages&days=30" | head -1 | grep -q 'mmsi,name,start,end' || fail "passages CSV export"
+curl -s "$BASE/" | grep -q 'data-export="vessels"' || fail "export links missing"
+
+# 1.2.2: the admin page shows what was left out of the batches; "Erase data" empties every collected table.
+res=$(printf '{"msgs":[{"mmsi":0,"type":1},{"mmsi":227000102,"type":1,"lat":51.95,"lon":4.2}]}' |
+  curl -s -u "aisseastats:${ingest}" --data-binary @- "$BASE/ingest.php")
+echo "$res" | grep -q '"accepted":1,.*"rejected":{"mmsi":1}' || fail "bad message not rejected on its own: $res"
+curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | grep -q 'Left out in the last hour' || fail "rejected messages not shown"
+token=$(curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | csrf)
+curl -s -c "$JAR" -b "$JAR" --data-urlencode "csrf=$token" -d action=reset_data -d confirm=RESET "$BASE/admin.php" | grep -q "All collected data has been deleted" || fail "reset not confirmed"
+# shellcheck disable=SC2016 # PHP code
+left=$(php -r 'require "src/bootstrap.php"; $n = 0; foreach (AISSeaStats\DataReset::COLLECTED as $t) { $n += (int) AISSeaStats\Db::value("SELECT COUNT(*) FROM $t"); } echo $n, ",", (int) AISSeaStats\Db::value("SELECT COUNT(*) FROM vessel_photo");')
+[ "$left" = "0,1" ] || fail "reset left data behind or removed photos ($left)"
+
 echo "smoke test passed"

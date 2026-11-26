@@ -19,6 +19,20 @@ final class Geo
         return 2 * self::EARTH_RADIUS_NM * asin(min(1.0, sqrt($a)));
     }
 
+    /**
+     * Point reached from (lat, lon) after $distNm on the initial bearing $brg (degrees).
+     * @return array{0: float, 1: float} [lat, lon], longitude normalised to -180..180
+     */
+    public static function destination(float $lat, float $lon, float $brg, float $distNm): array
+    {
+        $d = $distNm / self::EARTH_RADIUS_NM;
+        $p1 = deg2rad($lat);
+        $t = deg2rad($brg);
+        $p2 = asin(sin($p1) * cos($d) + cos($p1) * sin($d) * cos($t));
+        $l2 = deg2rad($lon) + atan2(sin($t) * sin($d) * cos($p1), cos($d) - sin($p1) * sin($p2));
+        return [rad2deg($p2), fmod(rad2deg($l2) + 540.0, 360.0) - 180.0];
+    }
+
     /** Initial bearing from point 1 to point 2, degrees 0..360. */
     public static function bearing(float $lat1, float $lon1, float $lat2, float $lon2): float
     {

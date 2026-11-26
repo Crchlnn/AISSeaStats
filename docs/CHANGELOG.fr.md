@@ -2,6 +2,31 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.2.2 — 26/11/2026
+
+Des données fiables : corrections issues de la revue de code du 20/11/2026, téléchargements, et durcissement par défaut.
+
+Corrections
+- Ingestion : chaque message est vérifié seul. Un message sans MMSI valide, vieux de plus de 400 jours ou avec un champ mal formé est écarté, le reste du lot est gardé (une valeur imbriquée là où un nombre est attendu pouvait faire échouer tout le lot). Les raisons (MMSI invalide, trop ancien, mal formé, au-delà de la portée maximale, vitesse impossible) sont comptées par lot, renvoyées à l'expéditeur et affichées pour la dernière heure dans la carte d'état de l'admin
+- Messages en retard : un message d'identité plus ancien que le dernier reçu pour le navire (lot en retard, second récepteur) ne fait que compléter ce qui manque, il ne remplace plus un nom, une destination, une taille ou un type plus récents, et n'enregistre plus de faux changement de destination
+- Passages : la position de sortie ne recule plus dans le temps quand une position en retard arrive dans un lot suivant (son heure est maintenant enregistrée)
+- Supprimer un navire : efface aussi ses records de portée (une position lointaine aberrante restait en record), ses changements de destination, ses alertes et ses messages capturés, et recalcule sans lui les nombres de navires et distances maximales par heure et par jour. « Aucune donnée pour ce MMSI » quand il n'y a rien à supprimer
+- Effacer les données (admin et `bin/reset-data.php`) : vide aussi la densité du trafic, les niveaux de signal, l'historique des destinations, les alertes envoyées et les messages capturés, et repart de zéro pour la densité. Réglages, zones, règles d'alerte et photos sont conservés
+- Signal et distance : la dernière tranche, qui regroupe tout ce qui est reçu à partir de 300 NM, indique « ≥ 300 NM » au lieu de « 300–302 NM »
+- Records : la date du plus rapide est celle où il a atteint cette vitesse (enregistrée désormais), le plus grand navire indique sa dernière réception
+- Constellation, vue Ports : un clic sur un port liste les navires dont l'historique de destinations le contient, autant que la bulle en compte (seuls ceux qui s'y rendaient encore étaient listés)
+- Page des statistiques : une réponse arrivée en retard (réseau lent, changement rapide de page, de tri ou de recherche) ne remplace plus une plus récente ; une fiche de navire n'affiche plus le navire ouvert juste avant
+- Capture de débogage : pendant une capture, la table est ramenée à sa taille chaque minute au lieu de chaque heure
+- MQTT : après un changement de nom de la station ou de préfixe, « offline » part sur les anciens sujets, puis les anciens messages conservés sont effacés, ainsi que les anciennes configurations de découverte Home Assistant quand le préfixe de découverte change ou que la découverte est désactivée : plus d'entités en double ou mortes
+- Photos ajoutées dans l'admin : 500 au plus, 200 Mo au total
+
+Nouveautés
+- Téléchargements en bas de la page des statistiques, pour la période choisie : navires (CSV ou JSON), statistiques par jour (CSV ou JSON), portée de réception de la période et depuis le début (GeoJSON). Admin → Exports : passages (CSV ou JSON) et traces des navires (GeoJSON). Les CSV s'ouvrent dans les tableurs (UTF-8 avec BOM) et sont protégés contre l'injection de formules
+- Docker : `docker-compose.yml` est lui-même durci (conteneur web limité à SETUID, SETGID et KILL ; `no-new-privileges` pour tous les conteneurs), comme validé par la CI depuis la 1.2.0 ; `docker-compose.hardened.yml` n'est gardé que pour les anciennes commandes
+- Docker : `MARIADB_AUTO_UPGRADE` est activé : après une image MariaDB plus récente, ses tables système sont mises à jour au démarrage (après sauvegarde)
+
+Base de données : migration 014 (heure de sortie des passages, raisons des rejets dans le journal d'ingestion, date de la vitesse maximale), appliquée automatiquement.
+
 ## 1.2.1 — 13/11/2026
 
 Améliorations issues des retours des utilisateurs (Discord, GitHub, utilisateurs de Home Assistant).

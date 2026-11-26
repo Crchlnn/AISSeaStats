@@ -1,10 +1,8 @@
-# AISSeaStats — optional extra hardening (1.2.0-beta.1, being validated by the CI "stack" job)
+# AISSeaStats — hardening options
 #
+# Since 1.2.2 these options are part of docker-compose.yml: this file is no longer needed. It is kept, with the
+# same options, so that a command or a script still using it keeps working:
 #   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up -d
-#
-# The web container starts as root and its servers (lighttpd, PHP-FPM) switch to www-data: it keeps only the
-# capabilities needed for that (SETUID, SETGID) and for PHP-FPM to manage its workers (KILL). Nothing can gain
-# privileges again (no-new-privileges). The worker is already hardened in docker-compose.yml.
 services:
   app:
     cap_drop: [ALL]

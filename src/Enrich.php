@@ -18,6 +18,9 @@ final class Enrich
     private const RETRY = 3600;
     /** At most this many online look-ups per minute for the whole station (1.1.6). */
     public const MAX_PER_MINUTE = 30;
+    /** Photos added in the admin page (1.2.2): at most this many, and this many bytes in all. */
+    public const PHOTO_MAX_COUNT = 500;
+    public const PHOTO_MAX_BYTES = 200 * 1024 * 1024;
     private const USER_AGENT = 'AISSeaStats/1.0 (https://github.com/Crchlnn/AISSeaStats)';
     private const COMMONS = 'https://commons.wikimedia.org/w/api.php';
     private const WIKIDATA = 'https://www.wikidata.org/w/api.php';

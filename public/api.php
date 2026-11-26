@@ -508,6 +508,10 @@ function vesselList(string $by, DateTimeImmutable $sinceDay, int $sinceTs): arra
             $clean = static fn (string $k): string => $k === Destinations::UNKNOWN ? $k : strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $k));
             $rows = Insights::linkVessels($clean((string) ($_GET['from'] ?? '')), $clean((string) ($_GET['to'] ?? '')), $sinceTs);
             break;
+        case 'port':
+            // One port of the ports network (1.2.2): the vessels of its destination history, as counted by the node.
+            $rows = Insights::portVessels(strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['value'] ?? ''))), $sinceTs);
+            break;
         case 'hour':
             // One bar of the 48 h chart (hourly detail is kept 35 days).
             $h = (int) ($_GET['t'] ?? 0);

@@ -16,6 +16,8 @@ final class Insights
     private const MAX_SPEED_HSC_KN = 50;
     /** Signal bins of 2 NM need this many messages to be shown (noise of single messages). */
     private const SIGNAL_MIN_N = 5;
+    /** Bins of 2 NM: the last one (Ingest caps the bin at 150) holds every message from 300 NM on. */
+    public const SIGNAL_LAST_BIN = 150;
     public const CONSTELLATION_TOPS = [10, 20, 30];
 
     /**
@@ -62,7 +64,8 @@ final class Insights
                 WHERE vclass NOT IN {$infra} AND length_m IS NOT NULL AND length_m BETWEEN 1 AND 460"
                 . (empty(Settings::get('rules')['large_tows']) ? ' AND pusher = 0 AND (shiptype IS NULL OR shiptype NOT IN (31, 32, 52))' : '')
                 . ' ORDER BY length_m DESC, first_seen LIMIT 1')),
-            'fastest' => $vessel(Db::one("SELECT mmsi, name, country, shiptype, vclass, max_speed_kn AS speed, last_seen AS ts FROM vessel
+            // 1.2.2: the dates are those of the record (top speed reached; last seen for a size), not of the last message.
+            'fastest' => $vessel(Db::one("SELECT mmsi, name, country, shiptype, vclass, max_speed_kn AS speed, max_speed_ts AS ts FROM vessel
                 WHERE vclass IN ('A', 'B') AND max_speed_kn IS NOT NULL
                 AND max_speed_kn <= IF(shiptype BETWEEN 40 AND 49, ?, ?) ORDER BY max_speed_kn DESC, first_seen LIMIT 1",
                 [self::MAX_SPEED_HSC_KN, self::MAX_SPEED_KN])),
@@ -95,13 +98,16 @@ final class Insights
             $all[$b]['mn'] = $all[$b]['mn'] === null ? (float) $r['mn'] : min($all[$b]['mn'], (float) $r['mn']);
             $all[$b]['mx'] = $all[$b]['mx'] === null ? (float) $r['mx'] : max($all[$b]['mx'], (float) $r['mx']);
             if ($n >= self::SIGNAL_MIN_N) {
-                $sectors[(int) $r['octant'] % 8][] = ['d' => $b * 2 + 1.0, 'avg' => round((float) $r['s'] / $n, 1), 'n' => $n];
+                $sectors[(int) $r['octant'] % 8][] = ['d' => $b * 2 + 1.0, 'avg' => round((float) $r['s'] / $n, 1), 'n' => $n]
+                    + ($b >= self::SIGNAL_LAST_BIN ? ['beyond' => true] : []);
             }
         }
         $bins = [];
         foreach ($all as $b => $a) {
             if ($a['n'] >= self::SIGNAL_MIN_N) {
-                $bins[] = ['d' => $b * 2 + 1.0, 'avg' => round($a['s'] / $a['n'], 1), 'min' => $a['mn'], 'max' => $a['mx'], 'n' => $a['n']];
+                // 1.2.2: the last bin gathers everything from 300 NM on ("beyond"), it is not a 300-302 NM band.
+                $bins[] = ['d' => $b * 2 + 1.0, 'avg' => round($a['s'] / $a['n'], 1), 'min' => $a['mn'], 'max' => $a['mx'], 'n' => $a['n']]
+                    + ($b >= self::SIGNAL_LAST_BIN ? ['beyond' => true] : []);
             }
         }
         return ['bins' => $bins, 'sectors' => $sectors];
@@ -209,6 +215,31 @@ final class Insights
         $mmsi = [];
         foreach (Db::all('SELECT mmsi, old_dest, new_dest FROM destination_change WHERE ts >= ? ORDER BY ts DESC LIMIT 50000', [$sinceTs]) as $r) {
             if (Destinations::canonical((string) $r['old_dest'], $map) === $from && Destinations::canonical((string) $r['new_dest'], $map) === $to) {
+                $mmsi[(int) $r['mmsi']] = true;
+            }
+        }
+        if ($mmsi === []) {
+            return [];
+        }
+        $ids = array_slice(array_keys($mmsi), 0, 300);
+        return Db::all('SELECT mmsi, name, shiptype, vclass, country, length_m, tags, last_seen, destination FROM vessel
+                        WHERE mmsi IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY last_seen DESC', $ids);
+    }
+
+    /**
+     * Vessels that had this port in their destination history over the period (1.2.2): the vessels counted by a
+     * node of the ports network, not only those heading there now.
+     * @return array<int, array<string, mixed>>
+     */
+    public static function portVessels(string $port, int $sinceTs): array
+    {
+        $map = Destinations::map();
+        $mmsi = [];
+        foreach (Db::all('SELECT mmsi, old_dest, new_dest FROM destination_change WHERE ts >= ? ORDER BY ts DESC LIMIT 50000', [$sinceTs]) as $r) {
+            $a = Destinations::canonical((string) $r['old_dest'], $map);
+            $b = Destinations::canonical((string) $r['new_dest'], $map);
+            // Same rule as ports(): a change between two known, different ports.
+            if ($a !== Destinations::UNKNOWN && $b !== Destinations::UNKNOWN && $a !== $b && ($a === $port || $b === $port)) {
                 $mmsi[(int) $r['mmsi']] = true;
             }
         }

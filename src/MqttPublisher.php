@@ -28,6 +28,10 @@ final class MqttPublisher
     private string $cfgHash = '';
     private int $discoveredAt = 0;
     private ?string $lastError = null;
+    /** Topics this connection published (1.2.2): the base and the discovery configs, cleaned up after a change. */
+    private ?string $pubBase = null;
+    /** @var array<int, string> */
+    private array $pubDiscovery = [];
 
     /** @return array<string, mixed> */
     public static function defaults(): array
@@ -110,18 +114,22 @@ final class MqttPublisher
         try {
             if ($this->mqtt === null || !$this->mqtt->connected() || $hash !== $this->cfgHash) {
                 if ($this->mqtt !== null) {
-                    $this->goOffline();
+                    $this->goOffline($c);
                 }
                 $this->mqtt = self::newClient();
                 $this->mqtt->connect(self::connectCfg($c, true));
                 $this->cfgHash = $hash;
                 $this->discoveredAt = 0;
-                $this->mqtt->publish(self::base($c) . '/availability', 'online', true, 1);
+                $this->pubBase = self::base($c);
+                $this->pubDiscovery = [];
+                $this->mqtt->publish($this->pubBase . '/availability', 'online', true, 1);
             }
             if ($c['discovery'] && $now - $this->discoveredAt >= self::DISCOVERY_EVERY_S) {
-                foreach (self::discovery($c) as $topic => $payload) {
+                $disc = self::discovery($c);
+                foreach ($disc as $topic => $payload) {
                     $this->mqtt->publish($topic, $payload, true);
                 }
+                $this->pubDiscovery = array_keys($disc);
                 $this->discoveredAt = $now;
             }
             $state = Stats::live($now, Settings::timezone());
@@ -146,17 +154,51 @@ final class MqttPublisher
         }
     }
 
-    /** Settings changed or MQTT turned off: say "offline" ourselves, then disconnect cleanly. */
-    private function goOffline(): void
+    /**
+     * Settings changed or MQTT turned off: say "offline" ourselves, then disconnect cleanly.
+     * 1.2.2: "offline" goes to the topics this connection used, not to those of the new settings. When the settings
+     * change ($next), retained messages that the new settings no longer use are deleted (an empty retained message):
+     * the old station topics after a rename or a new prefix, the old Home Assistant configs after a new discovery
+     * prefix or with discovery turned off, so that Home Assistant does not keep duplicate or dead entities.
+     * @param array<string, mixed>|null $next
+     */
+    private function goOffline(?array $next = null): void
     {
         try {
-            $c = self::config();
-            $this->mqtt?->publish(self::base($c) . '/availability', 'offline', true, 1);
+            $old = $this->pubBase ?? self::base(self::config());
+            $this->mqtt?->publish($old . '/availability', 'offline', true, 1);
+            if ($next !== null && $this->mqtt !== null) {
+                foreach (self::staleTopics($old, $this->pubDiscovery, $next) as $topic) {
+                    $this->mqtt->publish($topic, '', true, 1);
+                }
+            }
             $this->mqtt?->disconnect();
         } catch (\Throwable) {
             $this->mqtt?->close();
         }
         $this->mqtt = null;
+        $this->pubBase = null;
+        $this->pubDiscovery = [];
+    }
+
+    /**
+     * Retained topics published under the old settings that the new ones will not publish again.
+     * @param array<int, string> $oldDiscovery
+     * @param array<string, mixed> $next
+     * @return array<int, string>
+     */
+    public static function staleTopics(string $oldBase, array $oldDiscovery, array $next): array
+    {
+        $out = [];
+        if (self::ready($next) && $oldBase !== self::base($next)) {
+            $out[] = $oldBase . '/state';
+            $out[] = $oldBase . '/availability';
+        }
+        $keep = self::ready($next) && $next['discovery'] ? array_keys(self::discovery($next)) : [];
+        foreach (array_diff($oldDiscovery, $keep) as $topic) {
+            $out[] = $topic;
+        }
+        return $out;
     }
 
     /** Last result, shown in the admin. */

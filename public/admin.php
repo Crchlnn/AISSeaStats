@@ -6,11 +6,14 @@ declare(strict_types=1);
 require __DIR__ . '/../src/bootstrap.php';
 
 use AISSeaStats\Alert;
+use AISSeaStats\DataReset;
 use AISSeaStats\Db;
 use AISSeaStats\Debug;
 use AISSeaStats\DebugLog;
 use AISSeaStats\Destinations;
+use AISSeaStats\Enrich;
 use AISSeaStats\I18n;
+use AISSeaStats\Ingest;
 use AISSeaStats\Insights;
 use AISSeaStats\LoginGuard;
 use AISSeaStats\MqttPublisher;
@@ -218,14 +221,9 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 if ($mmsi < 1 || $mmsi > 999999999) {
                     throw new InvalidArgumentException(I18n::t('admin.invalid'));
                 }
-                $pdo = Db::pdo();
-                $pdo->beginTransaction();
-                foreach (['vessel', 'vessel_daily', 'vessel_hourly', 'position', 'passage'] as $table) {
-                    Db::run("DELETE FROM {$table} WHERE mmsi = ?", [$mmsi]);
-                }
-                Db::run('UPDATE range_polar SET mmsi = 0 WHERE mmsi = ?', [$mmsi]);
-                $pdo->commit();
-                $flash[] = ['ok', I18n::t('admin.mmsi_deleted', ['m' => $mmsi])];
+                // 1.2.2: every trace, range records included (a corrupt position no longer stays as a record).
+                $flash[] = DataReset::vessel($mmsi) ? ['ok', I18n::t('admin.mmsi_deleted', ['m' => $mmsi])]
+                    : ['err', I18n::t('admin.mmsi_unknown', ['m' => $mmsi])];
                 break;
 
             case 'dest_aliases':
@@ -265,6 +263,12 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $mime = is_array($info) ? (string) ($info['mime'] ?? '') : '';
                 if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || $info[0] < 16 || $info[1] < 16 || $info[0] > 12000 || $info[1] > 12000) {
                     throw new InvalidArgumentException(I18n::t('admin.photo_err_type'));
+                }
+                // 1.2.2: a quota, so that photos cannot fill the database (and its backups) without limit.
+                $used = Db::one('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(data)), 0) AS bytes FROM vessel_photo WHERE mmsi <> ?', [$mmsi]);
+                if ((int) $used['n'] >= Enrich::PHOTO_MAX_COUNT || (int) $used['bytes'] + (int) $f['size'] > Enrich::PHOTO_MAX_BYTES) {
+                    throw new InvalidArgumentException(I18n::t('admin.photo_err_quota', ['n' => Enrich::PHOTO_MAX_COUNT,
+                        'mb' => intdiv(Enrich::PHOTO_MAX_BYTES, 1048576)]));
                 }
                 $credit = trim(strip_tags((string) ($_POST['photo_credit'] ?? '')));
                 Db::run('REPLACE INTO vessel_photo (mmsi, mime, width, height, data, credit, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
@@ -364,10 +368,7 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 if (($_POST['confirm'] ?? '') !== 'RESET') {
                     throw new InvalidArgumentException(I18n::t('admin.reset_confirm_needed'));
                 }
-                foreach (['vessel', 'stats_hourly', 'stats_daily', 'vessel_hourly', 'vessel_daily', 'msgtype_daily',
-                    'position', 'passage', 'range_polar', 'ingest_log'] as $table) {
-                    Db::pdo()->exec("TRUNCATE TABLE {$table}");
-                }
+                DataReset::all();
                 $flash[] = ['ok', I18n::t('admin.reset_done')];
                 break;
         }
@@ -399,6 +400,16 @@ $lastBatch = Db::one('SELECT ts, station, error FROM ingest_log ORDER BY id DESC
 $hour = Db::one('SELECT COUNT(*) batches, COALESCE(SUM(msgs), 0) msgs, COALESCE(SUM(error IS NOT NULL), 0) errors, COALESCE(AVG(ms), 0) ms
                  FROM ingest_log WHERE ts >= ?', [$now - 3600]);
 $lastError = Db::one('SELECT ts, error FROM ingest_log WHERE error IS NOT NULL ORDER BY id DESC LIMIT 1');
+// 1.2.2: messages and positions left out in the last hour, by reason.
+$rejectedHour = [];
+foreach (Db::all('SELECT rejected FROM ingest_log WHERE ts >= ? AND rejected IS NOT NULL', [$now - 3600]) as $r) {
+    foreach (explode(',', (string) $r['rejected']) as $part) {
+        [$why, $n] = array_pad(explode(':', $part, 2), 2, '0');
+        if (in_array($why, Ingest::REJECT_REASONS, true)) {
+            $rejectedHour[$why] = ($rejectedHour[$why] ?? 0) + (int) $n;
+        }
+    }
+}
 // Refused posts (wrong or missing token) are kept apart since 1.1.6: show whichever is the most recent.
 $rejected = Settings::get('ingest_rejected');
 if (is_array($rejected) && (int) ($rejected['ts'] ?? 0) > (int) ($lastError['ts'] ?? 0)) {
@@ -472,6 +483,10 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <p class="muted small"><?= $t('admin.db_size_help', ['log' => $mb($redoLog)]) ?></p>
   <?php if ($heartbeat && $now - $heartbeat > 300): ?>
     <p class="notice err"><?= $t('admin.worker_down') ?></p>
+  <?php endif; ?>
+  <?php if ($rejectedHour): ?>
+    <p class="muted small"><?= $t('admin.rejected_hour') ?>
+      <?= Web::e(implode(' · ', array_map(static fn (string $why, int $n): string => I18n::t('admin.reject.' . $why, ['n' => number_format($n, 0, ',', ' ')]), array_keys($rejectedHour), $rejectedHour))) ?></p>
   <?php endif; ?>
   <?php if ($lastError): ?>
     <p class="muted small"><?= $t('admin.last_error', ['a' => $ago((int) $lastError['ts'])]) ?> <code><?= Web::e($lastError['error']) ?></code></p>
@@ -867,7 +882,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
 
 <section class="card" id="photos">
   <h2><?= $t('admin.photos') ?></h2>
-  <p class="muted small"><?= $t('admin.photos_help') ?></p>
+  <p class="muted small"><?= $t('admin.photos_help', ['n' => Enrich::PHOTO_MAX_COUNT, 'mb' => intdiv(Enrich::PHOTO_MAX_BYTES, 1048576)]) ?></p>
   <form method="post" enctype="multipart/form-data"><?= $form('photo_upload') ?>
     <div class="row">
       <div class="field"><label for="photo_mmsi"><?= $t('admin.photo_mmsi') ?></label>
@@ -979,6 +994,26 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
       <?php endforeach; ?>
     </tbody></table>
   <?php endif; ?>
+</section>
+
+<section class="card" id="exports">
+  <h2><?= $t('admin.exports') ?></h2>
+  <p class="muted small"><?= $t('admin.exports_help', ['n' => (int) Settings::get('position_retention_days')]) ?></p>
+  <?php $expDays = static fn (string $id): string => '<select id="' . $id . '" name="days">' . implode('', array_map(
+      static fn (int $d): string => '<option value="' . $d . '"' . ($d === 30 ? ' selected' : '') . '>' . Web::e(I18n::t('admin.export_days', ['n' => $d])) . '</option>',
+      [1, 7, 30, 90, 365, 3650])) . '</select>'; ?>
+  <form method="get" action="export.php" class="export-form">
+    <input type="hidden" name="what" value="passages">
+    <div class="field"><label for="exp-p-days"><?= $t('admin.export_passages') ?></label><?= $expDays('exp-p-days') ?></div>
+    <div class="field"><label for="exp-p-format"><?= $t('admin.export_format') ?></label>
+      <select id="exp-p-format" name="format"><option value="csv">CSV</option><option value="json">JSON</option></select></div>
+    <p><button class="btn secondary" type="submit"><?= $t('admin.export_btn') ?></button></p>
+  </form>
+  <form method="get" action="export.php" class="export-form">
+    <input type="hidden" name="what" value="tracks">
+    <div class="field"><label for="exp-t-days"><?= $t('admin.export_tracks') ?></label><?= $expDays('exp-t-days') ?></div>
+    <p><button class="btn secondary" type="submit"><?= $t('admin.export_btn') ?> (GeoJSON)</button></p>
+  </form>
 </section>
 
 <section class="card">

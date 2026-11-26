@@ -39,6 +39,10 @@ final class Worker
         if ($now - $this->lastPurge >= 3600) {
             $this->purge($now);
             $this->lastPurge = $now;
+        } elseif (Debug::active(null, $now)) {
+            // 1.2.2: while a capture runs (every vessel can mean thousands of messages a minute), the table is kept
+            // to its size every minute instead of every hour.
+            Debug::purge($now);
         }
         if ($full) {
             $this->lastFull = $now;

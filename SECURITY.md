@@ -26,7 +26,12 @@ You should get an answer within a week.
   webhook, SMTP e-mail, heartbeat URL), the UN/LOCODE port list downloaded when the admin asks for it
   (raw.githubusercontent.com, 30 MB at most, only port codes and names are kept) and MQTT (TLS certificate checked unless the admin turns it off).
   Alert messages carry public AIS data and the station name, never the station position. Map tiles are loaded by the visitor's browser, not by the server.
-- The public page and API show the station position; the admin can round it to about 1 km.
+- The public page and API show the station position; the admin can round it to about 1 km. Public downloads
+  (`export.php`: vessels, daily statistics, range) contain what the page already shows, under the same database
+  time limit; passages and tracks need the admin session.
 - Containers: the web server and PHP workers run as `www-data`; the background worker runs as `www-data`
-  without Linux capabilities. The database port is not published. `docker-compose.hardened.yml` (optional)
-  also drops the web container's capabilities except SETUID, SETGID and KILL.
+  without Linux capabilities. The database port is not published. Since 1.2.2 `docker-compose.yml` also drops
+  the web container's capabilities except SETUID, SETGID and KILL, and sets `no-new-privileges` on every
+  container (`docker-compose.hardened.yml` is kept for old commands only).
+- Exported CSV files guard against formula injection: a text cell starting with `=`, `+`, `-` or `@` is prefixed
+  with an apostrophe.

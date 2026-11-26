@@ -243,6 +243,12 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
 </main>
 
 <footer class="footer muted small">
+  <span class="exports"><?= $t('export.title') ?>
+    <a data-export="vessels" href="export.php?what=vessels&amp;days=30" download><?= $t('export.vessels') ?></a>
+    (<a data-export="vessels" data-format="json" href="export.php?what=vessels&amp;format=json&amp;days=30" download>JSON</a>) ·
+    <a data-export="daily" href="export.php?what=daily&amp;days=30" download><?= $t('export.daily') ?></a>
+    (<a data-export="daily" data-format="json" href="export.php?what=daily&amp;format=json&amp;days=30" download>JSON</a>) ·
+    <a data-export="range" href="export.php?what=range&amp;days=30" download><?= $t('export.range') ?></a></span>
   <span>AISSeaStats <?= Web::e(VERSION) ?> · GPLv3</span>
   <span><?= $t('footer.data') ?></span>
   <a href="https://github.com/Crchlnn/AISSeaStats" rel="noopener">GitHub</a>

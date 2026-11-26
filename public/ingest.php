@@ -67,7 +67,7 @@ try {
     $decoded = Ingest::decodeBody($body, (string) ($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''));
     $station = $decoded['station'];
     $result = (new Ingest())->process($decoded['msgs']);
-    log_batch($station, strlen($body), $result['received'], $result['accepted'], $started, null);
+    log_batch($station, strlen($body), $result['received'], $result['accepted'], $started, null, Ingest::rejectedSummary($result['rejected']));
     Web::json(['ok' => true] + $result);
 } catch (InvalidArgumentException $e) {
     log_batch($station, strlen($body), 0, 0, $started, $e->getMessage());
@@ -96,11 +96,11 @@ function presented_token(): ?string
     return null;
 }
 
-function log_batch(?string $station, int $bytes, int $msgs, int $accepted, float $started, ?string $error): void
+function log_batch(?string $station, int $bytes, int $msgs, int $accepted, float $started, ?string $error, ?string $rejected = null): void
 {
     try {
-        Db::run('INSERT INTO ingest_log (ts, station, bytes, msgs, accepted, ms, error) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-            time(), $station !== null ? mb_substr($station, 0, 64) : null, $bytes, $msgs, $accepted,
+        Db::run('INSERT INTO ingest_log (ts, station, bytes, msgs, accepted, rejected, ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+            time(), $station !== null ? mb_substr($station, 0, 64) : null, $bytes, $msgs, $accepted, $rejected,
             (int) round((microtime(true) - $started) * 1000), $error !== null ? mb_substr($error, 0, 255) : null,
         ]);
     } catch (Throwable) {

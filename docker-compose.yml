@@ -15,6 +15,9 @@ services:
       MARIADB_USER: aisseastats
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+      # 1.2.2: after a newer MariaDB image (a pull, or a newer tag in an override), its system tables are upgraded
+      # at start-up (a backup of them is made first). Without it, MariaDB logs warnings after a major upgrade.
+      MARIADB_AUTO_UPGRADE: "1"
       TZ: UTC
     # Small footprint for a Raspberry Pi and fewer SD card writes.
     command:
@@ -25,6 +28,8 @@ services:
       - --innodb-flush-log-at-trx-commit=2
       - --performance-schema=OFF
       - --skip-name-resolve
+    # 1.2.2: hardened by default (validated by the CI "stack" job since 1.2.0): no process can gain privileges.
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - db-data:/var/lib/mysql
     healthcheck:
@@ -40,6 +45,12 @@ services:
     # AISSEASTATS_VERSION in .env pins a version (1.1 = bug fixes of 1.1 only); default: latest release.
     image: ghcr.io/crchlnn/aisseastats:${AISSEASTATS_VERSION:-latest}
     restart: unless-stopped
+    # 1.2.2: hardened by default. The web container starts as root and its servers (lighttpd, PHP-FPM) switch to
+    # www-data: it keeps only the capabilities needed for that (SETUID, SETGID) and for PHP-FPM to manage its
+    # workers (KILL); nothing can gain privileges again.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy

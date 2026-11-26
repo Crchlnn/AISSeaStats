@@ -47,6 +47,7 @@
     });
   }
   function $(id) { return document.getElementById(id); }
+  var reqSeq = {}; // newest request number of each kind, see latest()
   function api(q, params) {
     var url = 'api.php?q=' + encodeURIComponent(q);
     Object.keys(params || {}).forEach(function (k) { url += '&' + k + '=' + encodeURIComponent(params[k]); });
@@ -929,6 +930,7 @@
     body.innerHTML = '<p class="muted">' + esc(t('status.loading')) + '</p>';
     if (!dlg.open) { dlg.showModal(); }
     api('vessel', { mmsi: mmsi }).then(function (v) {
+      if (body.getAttribute('data-mmsi') !== String(mmsi)) { return; } // another vessel was opened meanwhile
       var photo = '<div class="vd-photo-wait">' + SILHOUETTE + '</div>';
       var credit = '<div class="vd-credit" id="vd-credit">' + esc(t('vessel.photo_loading')) + '</div>';
       var facts = [
@@ -1124,13 +1126,13 @@
     var ul = $('search-results');
     if (q.length < 2) { ul.hidden = true; return; }
     searchTimer = setTimeout(function () {
-      api('search', { s: q }).then(function (rows) {
+      api('search', { s: q }).then(latest('search', function (rows) {
         ul.innerHTML = rows.length ? rows.map(function (v) {
           return '<li><button type="button" class="vlink-search" data-mmsi="' + esc(v.mmsi) + '"><span>' + flag(v.country) + ' ' +
             esc(vname(v)) + '</span><span class="muted small">' + esc(v.mmsi) + '</span></button></li>';
         }).join('') : '<li class="empty">' + esc(t('search.none')) + '</li>';
         ul.hidden = false;
-      }).catch(function () { ul.hidden = true; });
+      })).catch(function () { ul.hidden = true; });
     }, 250);
   });
   $('search-results').addEventListener('click', function (e) {
@@ -1187,8 +1189,14 @@
           value = nmKm(r.dist);
           when = r.ts ? fmtDateTime.format(new Date(r.ts * 1000)) : dayFmt(r.day);
           break;
-        case 'largest': value = num(r.length_m) + NB + 'm' + (r.beam_m ? ' × ' + num(r.beam_m) + NB + 'm' : ''); break;
-        case 'fastest': value = nf1.format(r.speed) + NB + 'kn'; break;
+        case 'largest':
+          value = num(r.length_m) + NB + 'm' + (r.beam_m ? ' × ' + num(r.beam_m) + NB + 'm' : '');
+          when = r.ts ? t('rec.last_seen', { d: fmtDate.format(new Date(r.ts * 1000)) }) : '';
+          break;
+        case 'fastest':
+          value = nf1.format(r.speed) + NB + 'kn';
+          when = r.ts ? fmtDateTime.format(new Date(r.ts * 1000)) : ''; // unknown for speeds recorded before 1.2.2
+          break;
         case 'rarest_flag':
           value = flag(r.country) + ' ' + countryName(r.country) + ' (' + t('rec.vessels', { n: num(r.n) }) + ')';
           break;
@@ -1222,8 +1230,7 @@
   // ---------- Signal and distance (1.2.0) ----------
   var DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   function loadSignal() {
-    var k = state.range;
-    api('signal', { days: range().days }).then(current(k, function (d) { last.signal = d; renderSignal(d); })).catch(fail('signal'));
+    api('signal', { days: range().days }).then(latest('signal', function (d) { last.signal = d; renderSignal(d); })).catch(fail('signal'));
   }
   function renderSignal(d) {
     if (state.charts.signal) { state.charts.signal.destroy(); delete state.charts.signal; }
@@ -1236,12 +1243,12 @@
     $('chart-signal').parentNode.hidden = false;
     var sec = $('signal-sector').value;
     var sets = [{
-      label: t('sig.all_dirs'), data: d.bins.map(function (b) { return { x: b.d, y: b.avg, n: b.n }; }),
+      label: t('sig.all_dirs'), data: d.bins.map(function (b) { return { x: b.d, y: b.avg, n: b.n, beyond: !!b.beyond }; }),
       borderColor: css('--series-1'), backgroundColor: css('--series-1'), borderWidth: 2.5, pointRadius: 0, pointHitRadius: 8, tension: 0.25
     }];
     if (sec !== '') {
       sets.push({
-        label: t('dir.' + DIRS[sec]), data: (d.sectors[sec] || []).map(function (b) { return { x: b.d, y: b.avg, n: b.n }; }),
+        label: t('dir.' + DIRS[sec]), data: (d.sectors[sec] || []).map(function (b) { return { x: b.d, y: b.avg, n: b.n, beyond: !!b.beyond }; }),
         borderColor: css('--series-2'), backgroundColor: css('--series-2'), borderWidth: 2, pointRadius: 2, pointHitRadius: 8, tension: 0.25
       });
     }
@@ -1260,7 +1267,10 @@
           legend: { display: sec !== '', labels: { boxWidth: 12, boxHeight: 2 } },
           tooltip: {
             callbacks: {
-              title: function (items) { var x = items[0].raw.x; return nf.format(x - 1) + '–' + nf.format(x + 1) + NB + 'NM'; },
+              title: function (items) {
+                var x = items[0].raw.x;
+                return items[0].raw.beyond ? '≥' + NB + nf.format(x - 1) + NB + 'NM' : nf.format(x - 1) + '–' + nf.format(x + 1) + NB + 'NM';
+              },
               label: function (c) { return c.dataset.label + ' : ' + nf1.format(c.raw.y) + NB + 'dB (' + t('sig.msgs', { n: num(c.raw.n) }) + ')'; }
             }
           }
@@ -1268,7 +1278,8 @@
       }
     });
     var total = d.bins.reduce(function (a, b) { return a + b.n; }, 0);
-    note.textContent = t('sig.note', { n: num(total), d: nm(maxD + 1) });
+    var lastBin = d.bins[d.bins.length - 1];
+    note.textContent = t(lastBin.beyond ? 'sig.note_beyond' : 'sig.note', { n: num(total), d: nm(lastBin.beyond ? maxD - 1 : maxD + 1) });
   }
 
   // ---------- Constellation (1.2.0): destinations (A) and ports network (B) ----------
@@ -1280,9 +1291,8 @@
   var DEST_COLOR = '#5b63c9';
   var constState = { mode: 'dest', top: 20, req: 0, data: null };
   function loadConstellation() {
-    var k = state.range;
     var req = ++constState.req;
-    api('constellation', { mode: constState.mode, top: constState.top, days: range().days }).then(current(k, function (d) {
+    api('constellation', { mode: constState.mode, top: constState.top, days: range().days }).then(latest('constellation', function (d) {
       if (req !== constState.req) { return; }
       constState.data = d;
       renderConstellation(d);
@@ -1469,7 +1479,8 @@
       } else {
         title = n.d.label + ' : ' + t('rec.vessels', { n: num(n.d.n) }) + (total ? ' (' + Math.round(n.d.n * 100 / total) + NB + '%)' : '') +
           (n.d.written && n.d.written.length ? ' · ' + t('const.written', { w: n.d.written.join(', ') }) : '');
-        g.setAttribute('data-list', 'dest');
+        // 1.2.2: a port of the network lists the vessels of its destination history, as many as the node counts.
+        g.setAttribute('data-list', ports ? 'port' : 'dest');
         g.setAttribute('data-value', n.d.key);
         g.setAttribute('data-title', n.d.label);
       }
@@ -1683,20 +1694,26 @@
   function fail(id) { return function (err) { console.error(id, err); }; }
   function loadSummary() { return api('summary').then(function (d) { last.summary = d; renderSummary(d); }).catch(fail('summary')); }
   // Each answer is ignored if the period changed meanwhile (fast clicks).
-  function current(key, fn) { return function (d) { if (key === state.range) { fn(d); } }; }
+  // 1.2.2: only the answer to the newest request of each kind is shown. An older answer arriving late (a slow
+  // network, a quick click on another page or sort) no longer replaces the newer one.
+  function latest(name, fn) {
+    var n = reqSeq[name] = (reqSeq[name] || 0) + 1;
+    var key = state.range;
+    return function (d) { if (reqSeq[name] === n && key === state.range) { fn(d); } };
+  }
   function loadCounts() {
     var r = range();
     var p = { period: r.period, days: r.days };
     if (r.months != null) { p.months = r.months; }
-    return api('counts', p).then(current(state.range, function (d) { last.counts = d; renderCounts(d); })).catch(fail('counts'));
+    return api('counts', p).then(latest('counts', function (d) { last.counts = d; renderCounts(d); })).catch(fail('counts'));
   }
   function loadTop() {
     return api('top', { by: state.topBy, days: range().days, limit: state.topLimit, page: state.topPage })
-      .then(current(state.range, function (d) { last.top = d; renderTop(d); })).catch(fail('top'));
+      .then(latest('top', function (d) { last.top = d; renderTop(d); })).catch(fail('top'));
   }
   function loadRegulars() {
     return api('regulars', { days: range().days, limit: state.regLimit, page: state.regPage })
-      .then(current(state.range, function (d) { renderRegulars(d); })).catch(fail('regulars'));
+      .then(latest('regulars', function (d) { renderRegulars(d); })).catch(fail('regulars'));
   }
   function loadRemarkable() {
     var tag = state.remTag || '';
@@ -1712,16 +1729,23 @@
     $('remarkable-list').classList.add('is-loading');
     loadRemarkable().then(function () { $('remarkable-list').classList.remove('is-loading'); });
   });
+  // Exports (1.2.2): the download links follow the period chosen on the page.
+  function updateExports() {
+    Array.prototype.forEach.call(document.querySelectorAll('a[data-export]'), function (a) {
+      var f = a.getAttribute('data-format');
+      a.href = 'export.php?what=' + a.getAttribute('data-export') + (f ? '&format=' + f : '') + '&days=' + range().days;
+    });
+  }
   function loadPeriodWidgets() {
-    var k = state.range;
     var days = range().days;
-    api('routes', { days: days }).then(current(k, function (d) { last.routes = d; renderRoutes(d); })).catch(fail('routes'));
-    api('fleet', { days: days }).then(current(k, function (d) { last.fleet = d; renderFleet(d); })).catch(fail('fleet'));
-    api('polar', { days: days }).then(current(k, function (d) { last.polar = d; renderPolar(d); drawDensityRange(); })).catch(fail('polar'));
-    api('density', { days: days }).then(current(k, function (d) { renderDensity(d); })).catch(fail('density'));
+    updateExports();
+    api('routes', { days: days }).then(latest('routes', function (d) { last.routes = d; renderRoutes(d); })).catch(fail('routes'));
+    api('fleet', { days: days }).then(latest('fleet', function (d) { last.fleet = d; renderFleet(d); })).catch(fail('fleet'));
+    api('polar', { days: days }).then(latest('polar', function (d) { last.polar = d; renderPolar(d); drawDensityRange(); })).catch(fail('polar'));
+    api('density', { days: days }).then(latest('density', function (d) { renderDensity(d); })).catch(fail('density'));
     loadRegulars();
-    api('heatmap', { days: days }).then(current(k, function (d) { last.heatmap = d; renderHeatmap(d); })).catch(fail('heatmap'));
-    api('uptime', { days: days }).then(current(k, function (d) { renderUptime(d); })).catch(fail('uptime'));
+    api('heatmap', { days: days }).then(latest('heatmap', function (d) { last.heatmap = d; renderHeatmap(d); })).catch(fail('heatmap'));
+    api('uptime', { days: days }).then(latest('uptime', function (d) { renderUptime(d); })).catch(fail('uptime'));
     loadTop();
     loadSignal();
     loadConstellation();

@@ -2,6 +2,31 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.2.2 — 2026-11-26
+
+Data you can trust: fixes from the code review of 2026-11-20, downloads, and hardening by default.
+
+Fixes
+- Ingestion: each message is checked on its own. A message without a valid MMSI, older than 400 days or with a malformed field is left out and the rest of the batch is kept (a nested value where a number is expected could fail the whole batch). The reasons (no valid MMSI, too old, malformed, beyond the maximum range, impossible speed) are counted per batch, returned to the sender and shown in the admin status card for the last hour
+- Late messages: a static message older than the newest one received for the vessel (a late batch, a second receiver) only fills what is still unknown, it no longer replaces a newer name, destination, size or type, nor records a false destination change
+- Passages: the end position no longer goes back in time when a late position arrives in a later batch (its time is now stored)
+- Delete a vessel: also removes its range records (a corrupted far position used to stay as a record), destination changes, alerts and captured messages, and computes the hourly and daily vessel counts and furthest distances again without it. "Nothing known about this MMSI" when there is nothing to delete
+- Erase data (admin and `bin/reset-data.php`): also empties traffic density, signal levels, destination history, alerts sent and captured messages, and restarts the density progress mark. Settings, zones, alert rules and photos are kept
+- Signal and distance: the last bin, which gathers everything from 300 NM on, reads "≥ 300 NM" instead of "300–302 NM"
+- Records: the date of the fastest vessel is when it reached that speed (recorded from now on), the largest vessel shows when it was last seen
+- Constellation, ports view: clicking a port lists the vessels whose destination history includes it, as many as the bubble counts (it listed only the vessels still heading there)
+- Statistics page: an answer arriving late (slow network, quick change of page, sort or search) no longer replaces a newer one; a vessel card no longer shows the previous vessel opened
+- Debug capture: while a capture runs, the table is kept to its size every minute instead of every hour
+- MQTT: after renaming the station or changing a prefix, "offline" goes to the old topics, then the old retained messages are deleted, and so are the old Home Assistant discovery configs when the discovery prefix changes or discovery is turned off: no duplicate or dead entities
+- Photos added in the admin: at most 500, 200 MB in all
+
+New
+- Downloads at the bottom of the statistics page, for the period chosen: vessels (CSV or JSON), daily statistics (CSV or JSON), reception range of the period and of all time (GeoJSON). Admin → Exports: passages (CSV or JSON) and vessel tracks (GeoJSON). CSV files open in spreadsheets (UTF-8 with BOM) and are guarded against formula injection
+- Docker: `docker-compose.yml` is hardened itself (web container limited to SETUID, SETGID and KILL; `no-new-privileges` on every container), as validated by the CI since 1.2.0; `docker-compose.hardened.yml` is kept for old commands only
+- Docker: `MARIADB_AUTO_UPGRADE` is on: after a newer MariaDB image, its system tables are upgraded at start-up (after a backup of them)
+
+Database: migration 014 (exit time of passages, rejection reasons in the ingestion log, date of the top speed), applied automatically.
+
 ## 1.2.1 — 2026-11-13
 
 Improvements from users' feedback (Discord, GitHub, Home Assistant users).
