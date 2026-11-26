@@ -1,12 +1,7 @@
 # AISSeaStats — hardening options
 #
-# Since 1.2.2 these options are part of docker-compose.yml: this file is no longer needed. It is kept, with the
-# same options, so that a command or a script still using it keeps working:
+# Since 1.2.2 the hardening options are part of docker-compose.yml: this file is no longer needed and adds
+# nothing. It is kept, empty, so that a command or a script still using it keeps working:
 #   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up -d
-services:
-  app:
-    cap_drop: [ALL]
-    cap_add: [SETUID, SETGID, KILL]
-    security_opt: ["no-new-privileges:true"]
-  db:
-    security_opt: ["no-new-privileges:true"]
+# (1.2.3: repeating the options here made Docker Compose refuse the merged file, "security_opt items are equal".)
+services: {}

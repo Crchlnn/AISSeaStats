@@ -2,6 +2,11 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.2.3 — 26/11/2026
+
+Correction
+- `docker-compose.hardened.yml` : depuis la 1.2.2 ses options sont déjà dans `docker-compose.yml`, et les répéter faisait refuser par Docker Compose la commande `docker compose -f docker-compose.yml -f docker-compose.hardened.yml …` (« security_opt items at 0 and 1 are equal »). Le fichier est maintenant vide et gardé seulement pour que cette commande fonctionne encore. Les installations qui utilisent simplement `docker compose up -d` n'étaient pas concernées
+
 ## 1.2.2 — 26/11/2026
 
 Des données fiables : corrections issues de la revue de code du 20/11/2026, téléchargements, et durcissement par défaut.

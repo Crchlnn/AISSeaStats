@@ -2,6 +2,11 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.2.3 — 2026-11-26
+
+Fix
+- `docker-compose.hardened.yml`: since 1.2.2 its options are already in `docker-compose.yml`, and repeating them made Docker Compose refuse the command `docker compose -f docker-compose.yml -f docker-compose.hardened.yml …` ("security_opt items at 0 and 1 are equal"). The file is now empty and only kept so that this command still works. Installations using `docker compose up -d` alone were not affected
+
 ## 1.2.2 — 2026-11-26
 
 Data you can trust: fixes from the code review of 2026-11-20, downloads, and hardening by default.
