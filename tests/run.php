@@ -728,6 +728,9 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
         && Notify::channels('reception', $ac) === ['ntfy'] && Notify::channels('test', $ac) === ['ntfy', 'webhook']);
     check('quiet hours across midnight', Notify::inQuiet('22:00', '07:00', '23:10') && Notify::inQuiet('22:00', '07:00', '06:59')
         && !Notify::inQuiet('22:00', '07:00', '07:00') && Notify::inQuiet('13:00', '14:00', '13:30') && !Notify::inQuiet('08:00', '08:00', '08:00'));
+    // 1.2.4 (PR #6): flag emoji next to the country code.
+    check('country flag emoji', Notify::countryFlag('pa') === "\u{1F1F5}\u{1F1E6}" && Notify::countryFlag('FR') === "\u{1F1EB}\u{1F1F7}"
+        && Notify::countryFlag('') === '' && Notify::countryFlag('F1') === '' && Notify::countryFlag('FRA') === '');
     check('type categories as on the page', Notify::typeCat(35, 'A') === 'military' && Notify::typeCat(0, 'EMRG') === 'emergency'
         && Notify::typeCat(74, 'A') === 'cargo' && Notify::typeCat(0, 'B') === 'unknown');
     Db::pdo()->exec('TRUNCATE TABLE vessel_alert');
@@ -744,7 +747,7 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     $hook = array_values(array_filter($sent, static fn ($s) => str_contains($s[0], 'hooks.example') && ($s[1]['mmsi'] ?? 0) === 900000101))[0][1] ?? [];
     $ntfy = array_values(array_filter($sent, static fn ($s) => str_contains($s[0], 'ntfy.sh') && str_contains($s[1]['title'] ?? '', 'WARSHIP')))[0][1] ?? [];
     check('vessel alert payloads', ($hook['kind'] ?? '') === 'vessel' && ($hook['triggers'] ?? []) === ['military'] && ($hook['url'] ?? '') === 'https://ais.example.org/?mmsi=900000101'
-        && str_contains((string) ($hook['message'] ?? ''), 'BREST') && ($ntfy['click'] ?? '') === 'https://ais.example.org/?mmsi=900000101'
+        && str_contains((string) ($hook['message'] ?? ''), 'BREST') && str_contains((string) ($hook['message'] ?? ''), "\u{1F1EB}\u{1F1F7} FR") && ($ntfy['click'] ?? '') === 'https://ais.example.org/?mmsi=900000101'
         && ($ntfy['tags'] ?? []) === ['ship']);
     check('vessel alert logged per trigger and passage', (int) Db::value("SELECT COUNT(*) FROM vessel_alert WHERE mmsi = 900000101 AND trig = 'military' AND passage_id = 555 AND results = 'ok'") === 1);
     Db::run('UPDATE vessel SET cur_passage_id = 600 WHERE mmsi = 900000101');
@@ -781,7 +784,8 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     $local = (new DateTimeImmutable('@' . $nNow))->setTimezone(Settings::timezone());
     $res = Notify::sendSummary($ac, 'daily', $local->setTime(0, 0), $local, $nNow);
     check('summary sent on its channels', $res === ['webhook' => null] && count($sent) === 1 && ($sent[0][1]['kind'] ?? '') === 'summary'
-        && ($sent[0][1]['data']['range'] ?? null) === 55.5 && str_contains((string) $sent[0][1]['message'], 'https://ais.example.org'));
+        && ($sent[0][1]['data']['range'] ?? null) === 55.5 && str_contains((string) $sent[0][1]['message'], 'https://ais.example.org')
+        && str_contains((string) $sent[0][1]['message'], "\u{1F1EB}\u{1F1F7} TEST WARSHIP"));
     $sum = $nc;
     $sum['summary']['daily'] = true;
     $sum['summary']['daily_at'] = '00:00';

@@ -2,6 +2,12 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.2.4 — 01/12/2026
+
+Nouveautés
+- Alertes navires : le drapeau en emoji à côté du code pays (« 🇵🇦 PA »), sur tous les canaux (ntfy, Telegram, webhook et Discord, e-mail, MQTT). Première contribution extérieure à AISSeaStats, par @dziban303 (PR #6), merci ! Là où les drapeaux ne sont pas dessinés (Windows), les deux lettres s'affichent à la place
+- Résumés quotidiens et hebdomadaires : le navire du record de portée et les navires remarquables sont précédés de leur drapeau. Les résumés webhook et MQTT contiennent aussi `range_country`
+
 ## 1.2.3 — 26/11/2026
 
 Correction

@@ -2,6 +2,12 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.2.4 — 2026-12-01
+
+New
+- Vessel alerts: the flag emoji next to the country code ("🇵🇦 PA"), on every channel (ntfy, Telegram, webhook and Discord, e-mail, MQTT). First outside contribution to AISSeaStats, by @dziban303 (PR #6), thank you! Where flags are not drawn (Windows), the two letters show instead
+- Daily and weekly summaries: the vessel of the range record and the notable vessels named after their flag. Webhook and MQTT summaries also carry `range_country`
+
 ## 1.2.3 — 2026-11-26
 
 Fix

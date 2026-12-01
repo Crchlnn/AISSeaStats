@@ -259,7 +259,8 @@ final class Notify
             I18n::t('notify.sum_msgs', ['n' => number_format($d['msgs'], 0, ',', "\u{202F}")]),
         ];
         if ($d['range'] !== null) {
-            $lines[] = I18n::t('notify.sum_range', ['d' => self::nm($d['range']), 'v' => $d['range_vessel']]);
+            $lines[] = I18n::t('notify.sum_range', ['d' => self::nm($d['range']),
+                'v' => trim(self::countryFlag((string) ($d['range_country'] ?? '')) . ' ' . $d['range_vessel'])]);
         }
         if ($d['notable'] !== []) {
             $lines[] = I18n::t('notify.sum_notable', ['n' => $d['notable_n'], 'l' => implode(', ', $d['notable'])]);
@@ -288,8 +289,8 @@ final class Notify
         $end = $to->setTime(23, 59, 59)->getTimestamp();
         $infra = "('BASE','ATON')";
         $range = Db::one('SELECT mmsi, max_dist_nm FROM range_polar WHERE day BETWEEN ? AND ? ORDER BY max_dist_nm DESC LIMIT 1', [$a, $b]);
-        $rv = $range !== null ? Db::one('SELECT mmsi, name FROM vessel WHERE mmsi = ?', [(int) $range['mmsi']]) : null;
-        $notable = Db::all("SELECT DISTINCT v.mmsi, v.name FROM vessel_daily d JOIN vessel v ON v.mmsi = d.mmsi
+        $rv = $range !== null ? Db::one('SELECT mmsi, name, country FROM vessel WHERE mmsi = ?', [(int) $range['mmsi']]) : null;
+        $notable = Db::all("SELECT DISTINCT v.mmsi, v.name, v.country FROM vessel_daily d JOIN vessel v ON v.mmsi = d.mmsi
                             WHERE d.day BETWEEN ? AND ? AND v.tags <> '' AND v.vclass NOT IN {$infra}
                             ORDER BY d.max_dist_nm IS NULL, v.name LIMIT 200", [$a, $b]);
         $busy = Db::one('SELECT hour_ts, vessels FROM stats_hourly WHERE hour_ts BETWEEN ? AND ? ORDER BY vessels DESC, hour_ts LIMIT 1', [$start, $end]);
@@ -299,8 +300,11 @@ final class Notify
             'msgs' => (int) Db::value('SELECT COALESCE(SUM(msgs), 0) FROM msgtype_daily WHERE day BETWEEN ? AND ?', [$a, $b]),
             'range' => $range !== null ? round((float) $range['max_dist_nm'], 1) : null,
             'range_vessel' => $range !== null ? self::vesselName($rv ?? ['mmsi' => $range['mmsi']]) : '',
+            'range_country' => $rv['country'] ?? null,
             'notable_n' => count($notable),
-            'notable' => array_map(static fn (array $v): string => self::vesselName($v), array_slice($notable, 0, 5)),
+            // 1.2.4: each name after its flag, as in the vessel alerts.
+            'notable' => array_map(static fn (array $v): string => trim(self::countryFlag((string) ($v['country'] ?? '')) . ' '
+                . self::vesselName($v)), array_slice($notable, 0, 5)),
             'busiest' => $busy !== null && (int) $busy['vessels'] > 0
                 ? (new \DateTimeImmutable('@' . (int) $busy['hour_ts']))->setTimezone(Settings::timezone())->format('d/m H:00') . ' (' . (int) $busy['vessels'] . ')'
                 : null,
@@ -493,23 +497,18 @@ final class Notify
         ];
         return $c;
     }
+
     /**
-    * Convert an ISO 3166-1 alpha-2 country code to a flag emoji.
-    */
-    private static function countryFlag(string $country): string
+     * Flag emoji of an ISO 3166-1 alpha-2 country code ("PA" -> 🇵🇦), '' for anything else (PR #6 by @dziban303).
+     * The two letters become the two regional indicator symbols that apps draw as a flag; where flags are not drawn
+     * (Windows), the letters show instead, and the code is always written next to it.
+     */
+    public static function countryFlag(string $country): string
     {
         $country = strtoupper(trim($country));
         if (!preg_match('/^[A-Z]{2}$/', $country)) {
             return '';
         }
-        $flag = '';
-        foreach (str_split($country) as $char) {
-            $flag .= html_entity_decode(
-                '&#' . (127397 + ord($char)) . ';',
-                ENT_QUOTES | ENT_HTML5,
-                'UTF-8'
-            );
-        }
-        return $flag;
+        return mb_chr(0x1F1E6 + ord($country[0]) - 65, 'UTF-8') . mb_chr(0x1F1E6 + ord($country[1]) - 65, 'UTF-8');
     }
 }
