@@ -345,7 +345,11 @@ final class Notify
         $title = $icon . ' ' . $name . ' · ' . implode(', ', $labels);
         $parts = [I18n::t('type.' . self::typeCat((int) ($v['shiptype'] ?? 0), (string) ($v['vclass'] ?? '')))];
         if (!empty($v['country'])) {
-            $parts[] = (string) $v['country'];
+            $country = strtoupper((string) $v['country']);
+            $flag = self::countryFlag($country);
+            $parts[] = $flag !== ''
+                ? $flag . ' ' . $country
+                : $country;
         }
         if (!empty($v['length_m'])) {
             $parts[] = (int) $v['length_m'] . ' m';
@@ -488,5 +492,24 @@ final class Notify
             'weekly_at' => $time('sum_weekly_at', '20:00'),
         ];
         return $c;
+    }
+    /**
+    * Convert an ISO 3166-1 alpha-2 country code to a flag emoji.
+    */
+    private static function countryFlag(string $country): string
+    {
+        $country = strtoupper(trim($country));
+        if (!preg_match('/^[A-Z]{2}$/', $country)) {
+            return '';
+        }
+        $flag = '';
+        foreach (str_split($country) as $char) {
+            $flag .= html_entity_decode(
+                '&#' . (127397 + ord($char)) . ';',
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
+        }
+        return $flag;
     }
 }
