@@ -3,13 +3,85 @@ declare(strict_types=1);
 
 namespace AISSeaStats;
 
-/** Minimal translation layer backed by lang/<code>.json. */
+/**
+ * Translation layer backed by lang/<code>.json.
+ *
+ * 1.3.0: a language is one file. Its code is the file name ("nl", "pt-BR"); its meta keys start with "_":
+ *   "_name"    the language's own name, shown in the language menus ("Nederlands")
+ *   "_locale"  the locale used for numbers and dates (BCP 47, "nl-NL"); the code itself otherwise
+ *   "_decimal" the decimal separator of the messages sent (alerts, summaries); "." otherwise
+ * Any text missing from a file is taken from English (lang/en.json), so a partial translation works.
+ * See docs/TRANSLATING.md.
+ */
 final class I18n
 {
-    public const LANGS = ['fr', 'en'];
+    /** The reference language: complete, and the fallback of every other one. */
+    public const BASE = 'en';
+    private const CODE = '/^[a-z]{2,3}(-[A-Z]{2})?$/';
+
     private static ?string $lang = null;
     /** @var array<string, string> */
     private static array $dict = [];
+    /** @var array<string, string>|null code => own name */
+    private static ?array $languages = null;
+
+    /**
+     * Languages offered: every lang/<code>.json with a valid code, by code.
+     * @return array<string, string> code => own name
+     */
+    public static function languages(): array
+    {
+        if (self::$languages === null) {
+            $out = [];
+            foreach (glob(APP_ROOT . '/lang/*.json') ?: [] as $file) {
+                $code = basename($file, '.json');
+                if (!preg_match(self::CODE, $code)) {
+                    continue;
+                }
+                $data = json_decode((string) @file_get_contents($file), true);
+                if (is_array($data)) {
+                    $out[$code] = is_string($data['_name'] ?? null) && $data['_name'] !== '' ? $data['_name'] : $code;
+                }
+            }
+            ksort($out);
+            self::$languages = $out;
+        }
+        return self::$languages;
+    }
+
+    public static function isLang(string $code): bool
+    {
+        return isset(self::languages()[$code]);
+    }
+
+    /**
+     * The language of a browser's Accept-Language header, among those offered: an exact match first ("pt-BR"),
+     * then the same language ("pt" or "pt-PT" for a "pt-BR" file, "fr-BE" for "fr"); English otherwise.
+     */
+    public static function fromAcceptLanguage(string $accept): string
+    {
+        $langs = array_keys(self::languages());
+        $byLower = array_combine(array_map('strtolower', $langs), $langs) ?: [];
+        foreach (explode(',', $accept) as $part) {
+            $tag = strtolower(trim(explode(';', $part)[0]));
+            if ($tag === '' || $tag === '*') {
+                continue;
+            }
+            if (isset($byLower[$tag])) {
+                return $byLower[$tag];
+            }
+            $primary = explode('-', $tag)[0];
+            if (isset($byLower[$primary])) {
+                return $byLower[$primary];
+            }
+            foreach ($langs as $code) {
+                if (strtolower(explode('-', $code)[0]) === $primary) {
+                    return $code;
+                }
+            }
+        }
+        return self::BASE;
+    }
 
     public static function lang(): string
     {
@@ -21,16 +93,8 @@ final class I18n
             $pref = (string) Settings::get('lang');
         } catch (\Throwable) {
         }
-        if (!in_array($pref, self::LANGS, true)) {
-            $pref = 'en';
-            $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
-            foreach (explode(',', $accept) as $part) {
-                $code = substr(trim($part), 0, 2);
-                if (in_array($code, self::LANGS, true)) {
-                    $pref = $code;
-                    break;
-                }
-            }
+        if (!self::isLang($pref)) {
+            $pref = self::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
         }
         self::$lang = $pref;
         return $pref;
@@ -39,21 +103,54 @@ final class I18n
     /** Force a language (background jobs have no browser to ask). */
     public static function setLang(string $lang): void
     {
-        if (in_array($lang, self::LANGS, true) && $lang !== self::$lang) {
+        if (self::isLang($lang) && $lang !== self::$lang) {
             self::$lang = $lang;
             self::$dict = [];
         }
     }
 
     /** @return array<string, string> */
+    private static function load(string $code): array
+    {
+        $data = json_decode((string) @file_get_contents(APP_ROOT . '/lang/' . $code . '.json'), true);
+        return is_array($data) ? array_filter($data, 'is_string') : [];
+    }
+
+    /** @return array<string, string> the texts of the current language, completed from English */
     public static function dict(): array
     {
         if (self::$dict === []) {
-            $file = APP_ROOT . '/lang/' . self::lang() . '.json';
-            $data = json_decode((string) @file_get_contents($file), true);
-            self::$dict = is_array($data) ? $data : [];
+            $code = self::lang();
+            $own = self::load($code);
+            if ($code === self::BASE) {
+                self::$dict = $own;
+            } else {
+                // A singular form ("<key>.one") exists only in languages that need it: never take it from English.
+                $base = array_filter(self::load(self::BASE), static fn (string $k): bool => !str_ends_with($k, '.one') || isset($own[$k]),
+                    ARRAY_FILTER_USE_KEY);
+                self::$dict = array_replace($base, $own);
+            }
         }
         return self::$dict;
+    }
+
+    /** Locale for numbers and dates (BCP 47). */
+    public static function locale(): string
+    {
+        $l = self::dict()['_locale'] ?? '';
+        return preg_match('/^[a-zA-Z]{2,3}(-[A-Za-z0-9]{2,8})*$/', $l) ? $l : self::lang();
+    }
+
+    /** Decimal separator of the messages sent. */
+    public static function decimal(): string
+    {
+        return self::dict()['_decimal'] ?? '.';
+    }
+
+    /** A number for the admin and the messages: thin space between thousands, the language's decimal separator. */
+    public static function num(float|int $n, int $decimals = 0): string
+    {
+        return number_format((float) $n, $decimals, self::decimal(), "\u{202F}");
     }
 
     /** @param array<string, string|int|float> $vars */

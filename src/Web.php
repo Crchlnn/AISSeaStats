@@ -122,8 +122,42 @@ final class Web
     public static function requireSetup(): void
     {
         if (!Migrator::isReady() || !Settings::get('setup_done')) {
+            if (self::publicPort()) {
+                // The public port never leads to the setup wizard (1.3.0).
+                http_response_code(503);
+                exit('AISSeaStats is not set up yet.');
+            }
             header('Location: setup.php');
             exit;
+        }
+    }
+
+    /**
+     * Pages never served on the public port (1.3.0). docker/lighttpd-public.conf refuses the same list; a test checks
+     * that both agree. Add any new private page here and there.
+     */
+    public const PRIVATE_PAGES = ['admin.php', 'setup.php', 'ingest.php'];
+
+    /**
+     * Is this request coming through the public port? lighttpd marks those requests itself (a server variable that a
+     * client cannot send: request headers arrive as HTTP_*).
+     */
+    public static function publicPort(): bool
+    {
+        return ($_SERVER['AISSEASTATS_PUBLIC'] ?? '') === '1';
+    }
+
+    /**
+     * Second guard of a private page, after the web server: on the public port, answer "not found" as if the page
+     * did not exist.
+     */
+    public static function privatePage(): void
+    {
+        if (self::publicPort()) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            exit('Not found');
         }
     }
 

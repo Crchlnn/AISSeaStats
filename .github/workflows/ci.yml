@@ -67,6 +67,7 @@ jobs:
 
   # 1.2.0: the real stack (MariaDB, web, worker) started with Docker Compose and tested end to end.
   # 1.2.2: docker-compose.yml is hardened itself; "hardened" checks that the old extra file still works with it.
+  # 1.3.0: "hardened" also publishes the public port (docker-compose.public.yml) and tests it.
   stack:
     runs-on: ubuntu-24.04
     needs: test
@@ -84,7 +85,10 @@ jobs:
         run: |
           printf 'DB_PASSWORD=ci-db-pass\nDB_ROOT_PASSWORD=ci-root-pass\nAISSEASTATS_VERSION=ci\nTZ=UTC\n' > .env
           files="-f docker-compose.yml"
-          if [ "$VARIANT" = hardened ]; then files="$files -f docker-compose.hardened.yml"; fi
+          if [ "$VARIANT" = hardened ]; then
+            files="$files -f docker-compose.hardened.yml -f docker-compose.public.yml"
+            echo "PUBLIC_BASE=http://127.0.0.1:8096" >> "$GITHUB_ENV"
+          fi
           echo "COMPOSE_FILES=$files" >> "$GITHUB_ENV"
           docker compose $files up -d --no-build
       - name: Stack test

@@ -30,6 +30,8 @@ final class Settings
             'map_tiles' => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
             'map_attribution' => '© OpenStreetMap contributors',
             'public_url' => '',
+            // 1.3.0: roaming station (boat, vehicle): the position sent by AIS-catcher moves the station.
+            'station_roaming' => false,
             'admin_hash' => '',
             'ingest_token_hash' => '',
             'rules' => Rules::defaults(),

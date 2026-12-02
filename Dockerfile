@@ -27,10 +27,15 @@ COPY LICENSE README.md ./
 # Debug capture files: written by PHP-FPM (www-data); a new named volume copies this ownership.
 RUN mkdir -p /data/debug && chown www-data:www-data /data/debug
 
-RUN chmod 755 /app/docker/entrypoint.sh \
- && lighttpd -tt -f /app/docker/lighttpd.conf
+# 1.3.0: the public port (statistics page only) always listens inside the container; it is reachable from the
+# host only when docker-compose.public.yml publishes it. Set to an empty value to turn it off.
+ENV AISSEASTATS_PUBLIC_LISTEN=8081
 
-EXPOSE 8080
+RUN chmod 755 /app/docker/entrypoint.sh \
+ && lighttpd -tt -f /app/docker/lighttpd.conf \
+ && lighttpd -p -f /app/docker/lighttpd.conf | grep -q ':8081'
+
+EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/health.php || exit 1
 

@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../src/bootstrap.php';
 
+\AISSeaStats\Web::privatePage(); // never on the public port (1.3.0)
+
 use AISSeaStats\Db;
 use AISSeaStats\I18n;
 use AISSeaStats\Migrator;
@@ -82,7 +84,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             Settings::set('station_lat', round((float) $lat, 6));
             Settings::set('station_lon', round((float) $lon, 6));
             Settings::set('timezone', $values['timezone']);
-            Settings::set('lang', in_array($values['lang'], ['fr', 'en'], true) ? $values['lang'] : 'auto');
+            Settings::set('lang', I18n::isLang($values['lang']) ? $values['lang'] : 'auto');
             Settings::set('admin_hash', password_hash($pass, PASSWORD_DEFAULT));
             $token = Page::newToken();
             Settings::set('setup_done', true);
@@ -133,7 +135,7 @@ Page::open(I18n::t('setup.title'));
       <label for="import-text"><?= $t('setup.import_paste') ?></label>
       <textarea id="import-text" rows="5" spellcheck="false" autocomplete="off"></textarea>
     </div>
-    <p><button class="btn secondary" type="button" id="import-btn"><?= $t('setup.import_btn') ?></button>
+    <p><button class="btn secondary" type="button" id="import-btn"<?php foreach (['ok', 'none', 'bad', 'name', 'pos'] as $k): ?> data-<?= $k ?>="<?= $t('import.' . $k) ?>"<?php endforeach; ?>><?= $t('setup.import_btn') ?></button>
       <span class="muted small" id="import-result" role="status"></span></p>
   </details>
   <form method="post" autocomplete="off" id="setup-form">
@@ -174,8 +176,9 @@ Page::open(I18n::t('setup.title'));
         <label for="lang"><?= $t('setup.lang') ?></label>
         <select id="lang" name="lang">
           <option value="auto"<?= $values['lang'] === 'auto' ? ' selected' : '' ?>><?= $t('setup.lang_auto') ?></option>
-          <option value="fr"<?= $values['lang'] === 'fr' ? ' selected' : '' ?>>Français</option>
-          <option value="en"<?= $values['lang'] === 'en' ? ' selected' : '' ?>>English</option>
+          <?php foreach (I18n::languages() as $code => $name): ?>
+          <option value="<?= Web::e($code) ?>"<?= $values['lang'] === $code ? ' selected' : '' ?>><?= Web::e($name) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
     </div>

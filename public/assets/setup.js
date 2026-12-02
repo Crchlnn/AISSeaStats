@@ -18,10 +18,9 @@
   var text = document.getElementById('import-text');
   var file = document.getElementById('import-file');
   var out = document.getElementById('import-result');
-  var msgs = {
-    fr: { ok: 'Champs pré-remplis : ', none: 'Aucune position trouvée dans ce fichier.', bad: 'Ce n’est pas un JSON valide.', name: 'nom', pos: 'position' },
-    en: { ok: 'Fields filled in: ', none: 'No position found in this file.', bad: 'This is not valid JSON.', name: 'name', pos: 'position' }
-  }[document.documentElement.lang === 'fr' ? 'fr' : 'en'];
+  // Texts from lang/<code>.json (1.3.0), given by setup.php on the button.
+  var msgs = {};
+  ['ok', 'none', 'bad', 'name', 'pos'].forEach(function (k) { msgs[k] = btn.getAttribute('data-' + k) || ''; });
 
   // Find the first object holding numeric lat/lon (managed mode: control.viewer, CLI JSON: server).
   function findStation(o, depth) {

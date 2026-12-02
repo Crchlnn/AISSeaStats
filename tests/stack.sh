@@ -80,6 +80,21 @@ while :; do
 done
 ok "worker heartbeat"
 
+# 1.3.0: the optional public port (docker-compose.public.yml) serves the page, its API and the public downloads,
+# never the admin, the setup wizard, the ingestion endpoint or the admin exports.
+if [ -n "${PUBLIC_BASE:-}" ]; then
+  for page in "" "api.php?q=summary" "export.php?what=vessels" health.php; do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_BASE/$page")" = "200" ] || fail "public port does not serve /$page"
+  done
+  for page in admin.php setup.php ingest.php "admin.php/x" "export.php?what=tracks"; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_BASE/$page")
+    [ "$code" = "403" ] || [ "$code" = "404" ] || fail "public port serves /$page ($code)"
+  done
+  curl -s "$PUBLIC_BASE/" | grep -q 'href="admin.php"' && fail "public page links to the admin"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin.php")" = "200" ] || fail "admin no longer on the main port"
+  ok "public port"
+fi
+
 # Restart: data kept, migrations not applied twice.
 dc restart app > /dev/null
 i=0

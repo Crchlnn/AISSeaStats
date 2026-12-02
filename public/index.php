@@ -21,6 +21,7 @@ Web::headers();
 
 $cfg = [
     'lang' => I18n::lang(),
+    'locale' => I18n::locale(),
     'i18n' => I18n::dict(),
     'station' => [
         'name' => Settings::get('station_name'),
@@ -64,14 +65,23 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="<?= $t('theme.toggle') ?>" title="<?= $t('theme.toggle') ?>">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
     </button>
+    <?php if (!Web::publicPort()): ?>
     <a class="icon-btn" href="admin.php" aria-label="<?= $t('nav.admin') ?>" title="<?= $t('nav.admin') ?>">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
     </a>
+    <?php endif; ?>
   </div>
 </header>
 
 <main>
   <section class="kpis" id="kpis" aria-label="<?= $t('kpi.title') ?>"></section>
+
+  <!-- 1.3.0: three tabs; the period applies to all of them. -->
+  <div class="tabs" role="tablist" aria-label="<?= $t('tab.label') ?>">
+    <button type="button" role="tab" id="tab-btn-stats" aria-controls="tab-stats" data-tab="stats" aria-selected="true"><?= $t('tab.stats') ?></button>
+    <button type="button" role="tab" id="tab-btn-passages" aria-controls="tab-passages" data-tab="passages" aria-selected="false" tabindex="-1"><?= $t('tab.passages') ?></button>
+    <button type="button" role="tab" id="tab-btn-health" aria-controls="tab-health" data-tab="health" aria-selected="false" tabindex="-1"><?= $t('tab.health') ?></button>
+  </div>
 
   <div class="filter-row sticky-filter">
     <span class="muted"><?= $t('filter.period') ?></span>
@@ -84,7 +94,10 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
       <button type="button" data-range="all"><?= $t('filter.all') ?></button>
     </div>
     <span class="muted small" id="updated" aria-live="polite"></span>
+    <button type="button" class="link-btn small" id="cards-reset" hidden><?= $t('cards.show_all') ?></button>
   </div>
+
+  <div class="tab-panel" id="tab-stats" role="tabpanel" aria-labelledby="tab-btn-stats">
 
   <section class="card">
     <div class="card-head">
@@ -231,15 +244,73 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
     </section>
   </div>
 
-  <section class="card">
-    <div class="card-head">
-      <h2><?= $t('up.title') ?></h2>
-      <span class="muted small" id="uptime-summary"></span>
-    </div>
-    <div id="uptime" class="uptime"></div>
-    <ol id="uptime-gaps" class="rank compact up-gaps" hidden></ol>
-    <p class="muted small"><?= $t('up.hint') ?></p>
-  </section>
+  </div>
+
+  <div class="tab-panel" id="tab-passages" role="tabpanel" aria-labelledby="tab-btn-passages" hidden>
+    <section class="card">
+      <div class="card-head">
+        <h2><?= $t('px.title') ?></h2>
+        <span class="muted small" id="px-count"></span>
+      </div>
+      <form class="px-filters" id="px-filters">
+        <label><span><?= $t('px.type') ?></span><select name="type"><option value=""><?= $t('px.any') ?></option>
+          <?php foreach (['cargo', 'tanker', 'passenger', 'hsc', 'fishing', 'tug', 'sailing', 'pleasure', 'military', 'pilot', 'authority', 'service', 'unknown'] as $c): ?>
+          <option value="<?= $c ?>"><?= $t('type.' . $c) ?></option>
+          <?php endforeach; ?></select></label>
+        <label><span><?= $t('px.flag') ?></span><select name="flag"><option value=""><?= $t('px.any') ?></option></select></label>
+        <label><span><?= $t('px.zone') ?></span><select name="zone"><option value=""><?= $t('px.any') ?></option></select></label>
+        <label><span><?= $t('px.min') ?></span><select name="min">
+          <option value="0"><?= $t('px.any') ?></option><option value="15">≥ 15 min</option><option value="60">≥ 1 h</option>
+          <option value="180">≥ 3 h</option><option value="720">≥ 12 h</option></select></label>
+        <label><span><?= $t('px.sort') ?></span><select name="sort">
+          <option value="recent"><?= $t('px.sort_recent') ?></option><option value="longest"><?= $t('px.sort_longest') ?></option>
+          <option value="furthest"><?= $t('px.sort_furthest') ?></option></select></label>
+      </form>
+      <div class="px-layout">
+        <div class="px-list"><table class="table px-table" id="px-table"><tbody></tbody></table>
+          <div class="pager" id="px-pager" hidden></div></div>
+        <div class="px-detail" id="px-detail"><p class="muted small"><?= $t('px.pick') ?></p></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="tab-panel" id="tab-health" role="tabpanel" aria-labelledby="tab-btn-health" hidden>
+    <section class="card" id="rx-card">
+      <div class="card-head">
+        <h2><?= $t('hx.receiver') ?></h2>
+        <span class="muted small" id="rx-when"></span>
+      </div>
+      <div id="rx-body"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><?= $t('hx.channels') ?></h2>
+        <span class="muted small" id="hx-ch-note"></span>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-channels" role="img" aria-label="<?= $t('hx.channels') ?>"></canvas></div>
+      <p class="muted small"><?= $t('hx.channels_hint') ?></p>
+    </section>
+
+    <section class="card" id="rf-card" hidden>
+      <div class="card-head">
+        <h2><?= $t('hx.rf') ?></h2>
+        <span class="muted small" id="hx-rf-note"></span>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-rf" role="img" aria-label="<?= $t('hx.rf') ?>"></canvas></div>
+      <p class="muted small"><?= $t('hx.rf_hint') ?></p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><?= $t('up.title') ?></h2>
+        <span class="muted small" id="uptime-summary"></span>
+      </div>
+      <div id="uptime" class="uptime"></div>
+      <ol id="uptime-gaps" class="rank compact up-gaps" hidden></ol>
+      <p class="muted small"><?= $t('up.hint') ?></p>
+    </section>
+  </div>
 </main>
 
 <footer class="footer muted small">

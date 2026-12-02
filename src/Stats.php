@@ -47,6 +47,27 @@ final class Stats
             'last_message_age' => $last > 0 ? max(0, $now - $last) : null,
             'reception' => $last > 0 && $now - $last < $after ? 'ON' : 'OFF',
             'ts' => $now,
+        ] + self::receiverLive($now);
+    }
+
+    /**
+     * Receiver health read from AIS-catcher (1.3.0), when the admin gave its web address: null when not read in
+     * the last 5 minutes, so that Home Assistant shows "unknown" rather than an old value.
+     * @return array<string, int|float|string|null>
+     */
+    public static function receiverLive(int $now): array
+    {
+        if (Receiver::config()['url'] === '') {
+            return [];
+        }
+        $h = Settings::get('receiver_health');
+        $fresh = is_array($h) && (int) ($h['ts'] ?? 0) >= $now - 300 && ($h['error'] ?? null) === null;
+        return [
+            'receiver_status' => $fresh ? ($h['status'] ?? null) : null,
+            'noise_floor' => $fresh ? ($h['noise'] ?? null) : null,
+            'clipping' => $fresh ? ($h['clip'] ?? null) : null,
+            'freq_offset' => $fresh ? ($h['ppm'] ?? null) : null,
+            'msgs_minute' => $fresh ? ($h['msgs'] ?? null) : null,
         ];
     }
 

@@ -182,6 +182,15 @@ curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | grep -q 'value="logout"' || fail
 # The public page gives anonymous visitors no session cookie.
 curl -s -D - -o /dev/null "$BASE/" | grep -qi '^set-cookie: aisseastats' && fail "anonymous visitor got a session"
 
+# 1.3.0: station health and passage explorer endpoints; the receiver card refuses a non-web address.
+curl -s "$BASE/api.php?q=health&days=30" | grep -q '"hours":\[' || fail "health endpoint"
+curl -s "$BASE/api.php?q=passages&days=30&sort=longest" | grep -q '"total":' || fail "passages endpoint"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api.php?q=passage&id=999999999")" = "404" ] || fail "unknown passage not 404"
+curl -s "$BASE/" | grep -q 'id="tab-health"' || fail "health tab missing"
+token=$(curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | csrf)
+curl -s -c "$JAR" -b "$JAR" --data-urlencode "csrf=$token" -d action=receiver --data-urlencode "rx_url=file:///etc/passwd" "$BASE/admin.php" \
+  | grep -q 'Invalid receiver setting: AIS-catcher web address' || fail "receiver address not checked"
+
 # 1.2.2: exports. Vessels, daily statistics and range are public; passages and tracks need the admin session.
 curl -s "$BASE/export.php?what=vessels&days=30" | head -1 | grep -q 'mmsi,name,callsign' || fail "vessels CSV export"
 curl -s "$BASE/export.php?what=vessels&format=json&days=30" | grep -q '"rows":\[{"mmsi":' || fail "vessels JSON export"

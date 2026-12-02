@@ -256,7 +256,7 @@ final class Notify
         $title = I18n::t('notify.sum_' . $period . '_title', ['s' => self::station(), 'd' => $to->format('d/m')]);
         $lines = [
             I18n::t('notify.sum_vessels', ['n' => $d['vessels'], 'k' => $d['new']]),
-            I18n::t('notify.sum_msgs', ['n' => number_format($d['msgs'], 0, ',', "\u{202F}")]),
+            I18n::t('notify.sum_msgs', ['n' => I18n::num($d['msgs'], 0)]),
         ];
         if ($d['range'] !== null) {
             $lines[] = I18n::t('notify.sum_range', ['d' => self::nm($d['range']),
@@ -431,7 +431,7 @@ final class Notify
 
     private static function nm(float $d): string
     {
-        return number_format($d, $d < 100 ? 1 : 0, I18n::lang() === 'fr' ? ',' : '.', "\u{202F}") . "\u{202F}NM";
+        return I18n::num($d, $d < 100 ? 1 : 0) . "\u{202F}NM";
     }
 
     private static function bearing(int $deg): string

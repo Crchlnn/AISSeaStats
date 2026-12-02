@@ -117,6 +117,18 @@ Les noms en `.local` (mDNS/Bonjour) marchent souvent dans le navigateur, mais pa
 
 Les premiers chiffres arrivent dans la minute. Les routes apparaissent quand un navire a quitté la zone de réception depuis 2 h.
 
+### ShipFeeder
+
+[ShipFeeder](https://github.com/sdr-enthusiasts/docker-shipfeeder) (le conteneur sdr-enthusiasts qui fait tourner AIS-catcher et alimente les agrégateurs) envoie nativement vers AISSeaStats, grâce à [@kx1t](https://github.com/kx1t) :
+
+1. Installez AISSeaStats comme ci-dessus, jusqu'à la page d'installation (`/setup.php`).
+2. Sur la machine ShipFeeder, affichez la configuration d'AIS-catcher et collez-la dans la case d'import de la page d'installation (elle remplit le nom et la position de la station) :
+   ```sh
+   docker exec -it shipfeeder cat /run/aiscatcher/config.json
+   ```
+3. À l'écran suivant, copiez le jeton d'ingestion et ajoutez-le à l'environnement du conteneur ShipFeeder : `AISSEASTATS_FEEDER_KEY=<jeton>` (voir le README de ShipFeeder pour la variable d'adresse).
+4. Recréez le conteneur : `docker compose up -d shipfeeder --force-recreate`.
+
 ## Mettre à jour
 
 Vos statistiques sont conservées : elles sont dans le volume Docker `aisseastats_db-data`, et vos réglages dans la base et dans `.env`, que ni Git ni la mise à jour ne touchent. Les évolutions de la base s'appliquent automatiquement au démarrage.
@@ -153,7 +165,8 @@ La plus récente en premier. Détail, corrections et évolutions de la base pour
 
 | Version | Date | Nouveautés |
 |---|---|---|
-| 1.2.4 | 01/12/2026 | Drapeau en emoji à côté du code pays dans les alertes navires (première contribution extérieure, par @dziban303, PR #6), et devant les navires cités dans les résumés quotidiens et hebdomadaires |
+| 1.3.0 | 02/12/2026 | Trois onglets : statistiques, **explorateur de passages** (filtres, trace de chaque passage) et **santé de la station** (messages par canal, état du récepteur, bruit de fond, écrêtage et décalage de fréquence lus dans l'API web d'AIS-catcher, GPS) ; cartes repliables ; **port public** facultatif qui ne sert jamais l'admin ; **une langue = un fichier** (TRANSLATING.md) ; **station mobile** ; les messages en échec sont renvoyés ; installation avec ShipFeeder |
+| 1.2.4 | 01/12/2026 | Drapeau en emoji à côté du code pays dans les alertes navires (contribution de @dziban303, PR #6), et devant les navires cités dans les résumés quotidiens et hebdomadaires |
 | 1.2.3 | 26/11/2026 | Correction : `docker compose -f docker-compose.yml -f docker-compose.hardened.yml` était refusé depuis la 1.2.2 (options répétées) ; le fichier est maintenant vide, gardé pour les anciennes commandes |
 | 1.2.2 | 26/11/2026 | Des données fiables : un message invalide est écarté seul (avec sa raison dans l'admin), un message en retard n'écrase plus un nom plus récent et ne fait plus reculer la fin d'un passage, supprimer un navire efface aussi ses records de portée, « Effacer les données » efface vraiment tout ; téléchargements (navires, statistiques par jour, portée en GeoJSON ; passages et traces pour l'admin) ; liste d'un port dans le réseau des ports, « 300 NM et au-delà » dans signal et distance, date du record de vitesse ; MQTT nettoie ses anciens sujets après un renommage ; conteneurs durcis par défaut et mises à jour de MariaDB gérées au démarrage |
 | 1.2.1 | 13/11/2026 | Les pousseurs et remorqueurs n'ont plus l'étiquette « très grand » (ils déclarent la longueur de leur convoi) ; navires connus de l'admin alignés sur la page, avec tous les émetteurs par catégorie (stations de base, aides à la navigation par type…) ; Home Assistant : le worker annonce « offline » à l'arrêt, délai « indisponible » réglable dans l'admin (3 min par défaut), statistiques long terme du record de portée ; exemple de tableau de bord par @Phil353556 |
@@ -197,6 +210,16 @@ Lancez les commandes `docker compose` depuis le dossier d'installation (celui qu
 | Mot de passe admin perdu | `docker compose exec app php bin/reset-admin.php` |
 | Arrêter (données conservées) | `docker compose down` |
 | Tout supprimer | `docker compose down -v` |
+
+## Nouveautés 1.3.0
+
+- **Trois onglets** qui suivent tous la période choisie en haut : **Statistiques**, **Passages** et **Santé de la station**. Un lien peut ouvrir un onglet directement : `…/#passages`, `…/#health`. Dans l'onglet Statistiques, la flèche devant le titre de chaque carte la replie (mémorisé dans ce navigateur) ; « Afficher toutes les cartes » les fait toutes revenir.
+- **Explorateur de passages** : tous les passages de la période, filtrés par type de navire, pavillon, zone (d'entrée ou de sortie : vos zones nommées, ou le secteur où le navire a été entendu en premier ou en dernier) et durée minimale, du plus récent, du plus long ou du plus lointain, 50 par page. Un clic sur un passage affiche son détail et sa trace sur une carte (à partir des positions conservées, 30 jours par défaut), entrée en vert et sortie en orange ; le nom ouvre la fiche du navire.
+- **Santé de la station** : *Récepteur*, quand l'adresse web d'AIS-catcher est renseignée (Admin → Récepteur) : ce qu'AIS-catcher dit de son récepteur, lu chaque minute (`GET /api/v1/health`, AIS-catcher 0.71 ou plus récent) : état et contrôles (entrée, réception, débit, équilibre des canaux, gain, fréquence), messages de la dernière minute, part des canaux A et B, bruit de fond et écart à la médiane de la semaine, écrêtage, décalage de fréquence (ppm), chaque récepteur et le GPS, avec la version d'AIS-catcher et son décodeur envoyés avec chaque lot. *Messages par canal* : canaux A et B par heure avec le niveau de signal moyen. *Bruit de fond et écrêtage* : heure par heure, gardés 90 jours, pour comparer avant et après un changement de gain, d'antenne ou de filtre. *Réception de la station* : une case par heure (déplacée ici depuis le bas de la page).
+- **Admin → Récepteur** : adresse web d'AIS-catcher (par exemple `http://192.168.1.20:8100`), clé d'API si vous en avez mis une, numéro de station (0 pour la première). L'adresse doit être joignable depuis les conteneurs d'AISSeaStats : l'adresse réseau du Pi, pas `localhost`. « Enregistrer et lire maintenant » montre tout de suite si AIS-catcher répond. La carte affiche aussi ce qu'AIS-catcher envoie avec chaque lot : version, décodeur, matériel (produit, numéro de série, réglages, visibles seulement dans l'admin). Home Assistant reçoit cinq capteurs de plus : état du récepteur, bruit de fond, écrêtage, décalage de fréquence et messages par minute.
+- **Station mobile** (bateau, véhicule) : cochez *Station mobile* dans Admin → Station. La position envoyée par AIS-catcher avec chaque lot (son GPS, ou la position réglée dans AIS-catcher) déplace alors la station : distances, portée et directions sont mesurées depuis sa position du moment, et la position publiée la suit (arrondie si c'est choisi). Laissez désactivé pour une station fixe : la position GPS d'une station fixe est alors ignorée. Une station mobile publie où elle se trouve : pensez-y avant de rendre sa page publique.
+- **Langues** : l'anglais et le français sont fournis ; tout fichier `lang/<code>.json` ajoute une langue aux menus et au choix automatique selon le navigateur. Un texte absent d'un fichier s'affiche en anglais. Pour traduire, voir [TRANSLATING.md](TRANSLATING.md) (en anglais).
+- **Messages en échec renvoyés** : un message refusé par un canal ou resté sans réponse (alerte, alerte navire, résumé) est renvoyé après 1, 5, 15 et 60 minutes, puis abandonné ; ceux en attente sont listés sous le journal des messages.
 
 ## Nouveautés 1.2.2
 
@@ -265,6 +288,18 @@ La deuxième commande demande le mot de passe de l'utilisateur `aisseastats` : c
 ## Exposer sur Internet
 
 AISSeaStats est fait pour un réseau domestique. Pour rendre la page accessible de l'extérieur :
+
+**Port public (1.3.0, recommandé)** : un second port ne sert que la page des statistiques, son API et les téléchargements publics ; l'admin, l'assistant d'installation et la réception des données y répondent « introuvable » (refusés par le serveur web, et vérifiés une seconde fois par PHP). Le port 8095 ne change pas : AIS-catcher, ShipFeeder et vos favoris continuent de l'utiliser. Pour l'activer, ajoutez à `.env`, puis lancez `docker compose up -d` (sans reconstruire l'image) :
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml
+AISSEASTATS_PUBLIC_PORT=8096          # facultatif : un autre port si 8096 est pris
+AISSEASTATS_PUBLIC_BIND=127.0.0.1     # facultatif : seulement depuis cette machine (reverse proxy sur le même Pi)
+```
+
+Faites ensuite pointer votre reverse proxy (ou votre box) vers **8096**, jamais vers 8095. Sans ces lignes, rien ne change et aucun port supplémentaire n'est réservé. Si le port est pris, `docker compose up` le dit (« port is already allocated ») : choisissez-en un autre.
+
+**Sans le port public**, le reverse proxy doit lui-même tenir les pages privées à l'écart :
 
 1. **Passez par un reverse proxy en HTTPS** (Caddy, Nginx Proxy Manager, Traefik, Cloudflare Tunnel…), jamais par le port 8095 directement. Exemple avec Caddy, qui obtient le certificat tout seul :
 

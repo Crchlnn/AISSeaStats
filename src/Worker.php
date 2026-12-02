@@ -13,6 +13,7 @@ final class Worker
     private int $lastPurge = 0;
     private int $lastFull = 0;
     private int $lastTags = 0;
+    private int $lastReceiver = 0;
     private ?MqttPublisher $mqtt = null;
 
     /** Worker stopping: MQTT says "offline" itself (1.2.1). */
@@ -65,6 +66,20 @@ final class Worker
             Notify::check($now);
         } catch (\Throwable $e) {
             error_log('[aisseastats] notify: ' . $e->getMessage());
+        }
+        // 1.3.0: messages that could not be sent are tried again; the receiver's health is read from AIS-catcher.
+        try {
+            Outbox::retry($now);
+        } catch (\Throwable $e) {
+            error_log('[aisseastats] outbox: ' . $e->getMessage());
+        }
+        if ($now - $this->lastReceiver >= Receiver::POLL_EVERY_S - 5) {
+            $this->lastReceiver = $now;
+            try {
+                Receiver::poll($now);
+            } catch (\Throwable $e) {
+                error_log('[aisseastats] receiver: ' . $e->getMessage());
+            }
         }
     }
 
@@ -256,6 +271,8 @@ final class Worker
         Debug::purge($now);
         LoginGuard::purge($now);
         Enrich::purge($now);
+        Receiver::purge($now);
+        Outbox::purge($now);
     }
 
     /** @param array<int, mixed> $params */

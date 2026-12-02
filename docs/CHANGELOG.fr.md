@@ -2,10 +2,33 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.3.0 — 02/12/2026
+
+Trois onglets, un explorateur de passages, la santé de la station, un port public, une langue par fichier, les stations mobiles.
+
+Nouveautés
+- La page des statistiques a trois onglets, qui suivent tous la période choisie en haut : Statistiques, Passages, Santé de la station ; un lien en ouvre un directement (`#passages`, `#health`)
+- Statistiques : chaque carte se replie avec la flèche devant son titre, mémorisé dans le navigateur ; « Afficher toutes les cartes » les fait revenir
+- Explorateur de passages : les passages de la période, filtrés par type, pavillon, zone (entrée ou sortie) et durée minimale, du plus récent, du plus long ou du plus lointain, avec le détail de chaque passage et sa trace sur une carte
+- Santé de la station : messages par heure et par canal (A et B) avec le niveau de signal moyen ; réception de la station (déplacée depuis le bas de la page) ; et, quand l'admin indique l'adresse web d'AIS-catcher (Admin → Récepteur), ce qu'AIS-catcher dit de son récepteur chaque minute par son API web (`GET /api/v1/health`, AIS-catcher 0.71 ou plus récent) : état et contrôles, messages par minute, équilibre des canaux, bruit de fond et écart à la médiane de la semaine, écrêtage, décalage de fréquence, récepteurs, GPS. Bruit de fond et écrêtage sont tracés heure par heure et gardés 90 jours, pour comparer avant et après un changement de gain ou d'antenne
+- La version d'AIS-catcher, son décodeur et le matériel, envoyés avec chaque lot, sont conservés : version et décodeur dans l'onglet santé, le matériel (numéro de série, réglages) dans l'admin seulement
+- Home Assistant : cinq capteurs de plus quand l'adresse web d'AIS-catcher est renseignée : état du récepteur, bruit de fond, écrêtage, décalage de fréquence, messages par minute
+- Port public facultatif (8096 par défaut) qui ne sert que la page des statistiques, son API et les téléchargements publics : l'admin, l'assistant d'installation, la réception des données et les exports admin y sont refusés par le serveur web puis par PHP. S'active depuis `.env` (`COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml`), sans reconstruire l'image ; le port 8095 ne change pas. Demandé par @kx1t
+- Langues : un fichier par langue (`lang/<code>.json`, avec son nom, sa locale et son séparateur décimal) ; les menus, le choix selon le navigateur (variantes régionales comprises, comme pt-BR), les nombres et les dates suivent les fichiers présents, les textes manquants s'affichent en anglais. `php bin/lang-check.php` liste ce qui manque à une traduction ; guide pour les traducteurs : docs/TRANSLATING.md
+- Station mobile (bateau, véhicule), Admin → Station : la position envoyée par AIS-catcher avec chaque lot déplace la station ; distances, portée et directions sont mesurées depuis sa position du moment
+- Les messages refusés par un canal ou restés sans réponse (alertes, alertes navires, résumés) sont renvoyés après 1, 5, 15 et 60 minutes, puis abandonnés ; ceux en attente sont listés dans l'admin
+- Documentation : installation avec ShipFeeder (sortie AISSeaStats native, par @kx1t), port public, onglet santé, traduction
+
+Corrections
+- Journal des modifications et README de la 1.2.4 : le crédit de la PR #6 ne parle plus de « première contribution extérieure » (@Phil353556 avait contribué avant)
+- Les chiffres de l'admin (mégaoctets, nombres) utilisent le séparateur décimal de la langue
+
+Base de données : migration 015 (santé du récepteur par minute, trace d'une station mobile, messages en attente de renvoi), appliquée automatiquement.
+
 ## 1.2.4 — 01/12/2026
 
 Nouveautés
-- Alertes navires : le drapeau en emoji à côté du code pays (« 🇵🇦 PA »), sur tous les canaux (ntfy, Telegram, webhook et Discord, e-mail, MQTT). Première contribution extérieure à AISSeaStats, par @dziban303 (PR #6), merci ! Là où les drapeaux ne sont pas dessinés (Windows), les deux lettres s'affichent à la place
+- Alertes navires : le drapeau en emoji à côté du code pays (« 🇵🇦 PA »), sur tous les canaux (ntfy, Telegram, webhook et Discord, e-mail, MQTT). Contribution de @dziban303 (PR #6), merci ! Là où les drapeaux ne sont pas dessinés (Windows), les deux lettres s'affichent à la place
 - Résumés quotidiens et hebdomadaires : le navire du record de portée et les navires remarquables sont précédés de leur drapeau. Les résumés webhook et MQTT contiennent aussi `range_country`
 
 ## 1.2.3 — 26/11/2026

@@ -35,6 +35,7 @@ if (!isset(Export::FORMATS[$what])) {
 }
 $admin = in_array($what, Export::ADMIN, true);
 if ($admin) {
+    Web::privatePage(); // passages and tracks are never served on the public port (1.3.0)
     if (!Web::hasSessionCookie() || !Web::isAdmin()) {
         Web::json(['error' => 'admin only'], 403);
     }

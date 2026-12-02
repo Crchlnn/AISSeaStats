@@ -13,6 +13,7 @@ use AISSeaStats\Alert;
 use AISSeaStats\DataReset;
 use AISSeaStats\Db;
 use AISSeaStats\Geo;
+use AISSeaStats\I18n;
 use AISSeaStats\Ingest;
 use AISSeaStats\LoginGuard;
 use AISSeaStats\Migrator;
@@ -46,6 +47,30 @@ check('sector labels', Geo::sectorLabel(0) === 'N' && Geo::sectorLabel(44) === '
 check('sentinel position rejected', !Geo::validPosition(91, 181));
 check('null island rejected', !Geo::validPosition(0, 0));
 check('valid position', Geo::validPosition('49.1', '6.2'));
+
+// Languages (1.3.0): one file each, browser language matched, English for anything missing.
+check('languages from files', I18n::languages() === ['en' => 'English', 'fr' => 'Français']);
+check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr' && I18n::fromAcceptLanguage('de-DE,de;q=0.9') === 'en'
+    && I18n::fromAcceptLanguage('de-DE,en-US;q=0.5') === 'en' && I18n::fromAcceptLanguage('') === 'en' && I18n::fromAcceptLanguage('*') === 'en'
+    && I18n::fromAcceptLanguage('pt-BR, fr;q=0.5') === 'fr');
+exec(PHP_BINARY . ' ' . escapeshellarg(__DIR__ . '/../bin/lang-check.php') . ' --strict fr', $lcOut, $lcCode);
+check('French translation complete', $lcCode === 0);
+I18n::setLang('fr');
+$frNum = I18n::num(1234.5, 1);
+I18n::setLang('en');
+check('numbers follow the language', $frNum === "1\u{202F}234,5" && I18n::num(1234.5, 1) === "1\u{202F}234.5" && I18n::locale() === 'en-GB');
+
+// Public port (1.3.0): lighttpd refuses the same pages as Web::PRIVATE_PAGES.
+preg_match('/\^\/\(([a-z|]+)\)\\\.php/', (string) file_get_contents(__DIR__ . '/../docker/lighttpd-public.conf'), $pm);
+$lt = isset($pm[1]) ? explode('|', $pm[1]) : [];
+sort($lt);
+$pp = array_map(static fn (string $p): string => substr($p, 0, -4), AISSeaStats\Web::PRIVATE_PAGES);
+sort($pp);
+check('private pages listed alike in lighttpd and PHP', $lt !== [] && $lt === $pp);
+$_SERVER['AISSEASTATS_PUBLIC'] = '1';
+$onPublic = AISSeaStats\Web::publicPort();
+unset($_SERVER['AISSEASTATS_PUBLIC']);
+check('public port flag', $onPublic && !AISSeaStats\Web::publicPort());
 
 // Exports (1.2.2)
 check('csv injection guarded', AISSeaStats\Export::csvLine(['=HYPERLINK("x")', -12.5, null, 'A,B', '@x', 7])
@@ -887,6 +912,85 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     check('mqtt form', $badHost && $kept['pass'] === 'secret' && $kept['port'] === 1883
         && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_tls' => '1', 'mqtt_pass_clear' => '1'], ['pass' => 's'] + MqttPublisher::defaults())['port'] === 8883
         && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_pass_clear' => '1'], ['pass' => 's'] + MqttPublisher::defaults())['pass'] === '');
+
+    // 1.3.0: receiver health read from AIS-catcher's web API (/api/v1/health).
+    $health = json_encode(['version' => 1, 'time' => '2026-12-02T10:00:00Z', 'uptime_s' => 3600, 'ais' => 'degraded', 'gps' => null,
+        'stations' => ['1' => ['name' => 'Roof', 'ais' => ['status' => 'degraded', 'last_msg_age_s' => 2, 'msgs_1m' => 140, 'ch_a_1m' => 80, 'ch_b_1m' => 60,
+            'checks' => ['input' => 'ok', 'gain' => 'degraded', 'rate' => 'learning', 'bad key!' => 'x'],
+            'rf' => ['noise' => -38.24, 'noise_unit' => 'dBFS', 'noise_delta_db' => 6.4, 'clip_pct' => 1.2, 'freq_offset_ppm' => 0.4],
+            'receivers' => ['0' => ['label' => 'Dzi feed', 'status' => 'ok', 'input' => 'streaming', 'msgs_1m' => 140, 'carries' => 'ais'],
+                '1' => ['label' => 'GPS', 'status' => 'ok', 'input' => 'streaming', 'msgs_1m' => 60, 'carries' => 'other']]]]],
+        'outputs' => null, 'issues' => []]);
+    $rxCalls = [];
+    Alert::$http = static function (string $url, string $body, array $headers, string $method) use (&$rxCalls, $health): array {
+        $rxCalls[] = [$url, $headers, $method];
+        return str_contains($url, 'broken') ? [404, 'nope'] : [200, (string) $health];
+    };
+    $rxNow = time();
+    Db::pdo()->exec('TRUNCATE TABLE receiver_metric');
+    $snap = AISSeaStats\Receiver::poll($rxNow, ['url' => 'http://192.168.1.20:8100', 'key' => 'k1', 'station' => 0]);
+    check('receiver health read', $snap['status'] === 'degraded' && $snap['noise'] === -38.2 && $snap['clip'] === 1.2 && $snap['ppm'] === 0.4
+        && $snap['msgs'] === 140 && $snap['name'] === 'Roof' && count($snap['receivers']) === 1 && $snap['receivers'][0]['label'] === 'Dzi feed'
+        && !isset($snap['checks']['bad key!']) && $rxCalls[0][0] === 'http://192.168.1.20:8100/api/v1/health'
+        && in_array('Authorization: Bearer k1', $rxCalls[0][1], true) && $rxCalls[0][2] === 'GET');
+    $hr = AISSeaStats\Receiver::hourly($rxNow - 3600);
+    check('receiver health stored', count($hr) === 1 && $hr[0]['noise'] === -38.2 && $hr[0]['status'] === 1 && $hr[0]['ch_a'] === 80);
+    $bad = AISSeaStats\Receiver::poll($rxNow + 60, ['url' => 'http://broken.lan', 'key' => '', 'station' => 0]);
+    check('receiver health error keeps the last figures', str_contains((string) $bad['error'], '404') && $bad['noise'] === -38.2);
+    $rxForm = false;
+    try { AISSeaStats\Receiver::fromForm(['rx_url' => 'file:///etc/passwd']); } catch (InvalidArgumentException $e) { $rxForm = $e->getMessage() === 'rx_url'; }
+    check('receiver form', $rxForm && AISSeaStats\Receiver::fromForm(['rx_url' => 'http://10.0.0.2:8100/'])['url'] === 'http://10.0.0.2:8100');
+
+    // 1.3.0: envelope of the post (version, decoder, device) and roaming station position.
+    $env = Ingest::decodeBody((string) json_encode(['protocol' => 'jsonaiscatcher', 'station_lat' => 48.65, 'station_lon' => -2.01,
+        'receiver' => ['description' => 'AIS-catcher v0.71', 'version' => 71, 'engine' => 'V2 High', 'setting' => ''],
+        'device' => ['product' => 'RTL2838', 'vendor' => 'Realtek', 'serial' => '00000001'], 'msgs' => []]))['envelope'];
+    $info = AISSeaStats\Receiver::envelopeInfo($env);
+    check('envelope info', $info === ['receiver_description' => 'AIS-catcher v0.71', 'receiver_version' => '71', 'receiver_engine' => 'V2 High',
+        'device_product' => 'RTL2838', 'device_vendor' => 'Realtek', 'device_serial' => '00000001']);
+    AISSeaStats\Receiver::keepInfo($info, $rxNow);
+    check('envelope position', AISSeaStats\Receiver::envelopePosition($env) === [48.65, -2.01]
+        && AISSeaStats\Receiver::envelopePosition(['station_lat' => 0, 'station_lon' => 0]) === null
+        && AISSeaStats\Receiver::envelopePosition(['station_lat' => 'x']) === null);
+    $keepLat = Settings::get('station_lat');
+    $keepLon = Settings::get('station_lon');
+    AISSeaStats\Receiver::moveStation(48.65, -2.01, $rxNow);
+    check('roaming station moves', (float) Settings::get('station_lat') === 48.65 && (int) Db::value('SELECT COUNT(*) FROM station_position') >= 1);
+    $roam = new Ingest($rxNow);
+    $roam->useStation(48.65, -2.01);
+    $roam->process([['mmsi' => 900000077, 'type' => 1, 'rxuxtime' => $rxNow, 'lat' => 48.75, 'lon' => -2.01]]);
+    check('roaming distance from the moving station', abs((float) Db::value('SELECT max_dist_nm FROM vessel WHERE mmsi = 900000077') - 6.0) < 0.1);
+    Settings::set('station_lat', $keepLat);
+    Settings::set('station_lon', $keepLon);
+
+    // 1.3.0: a message that could not be sent is tried again, then given up.
+    Db::pdo()->exec('TRUNCATE TABLE notify_outbox');
+    $down = true;
+    $outSent = [];
+    Alert::$http = static function (string $url, string $body, array $headers, string $method) use (&$down, &$outSent): array {
+        $outSent[] = $url;
+        return $down ? [502, 'bad gateway'] : [200, 'ok'];
+    };
+    $acOut = Alert::fromForm(['alert_enabled' => '1', 'alert_after_min' => '30', 'webhook_url' => 'https://hooks.example/x',
+        'route_vessel_webhook' => '1'], Alert::defaults(), 'en');
+    $keepAlerts = Settings::get('alerts');
+    Settings::set('alerts', $acOut); // retries use the settings of the moment
+    $res = Alert::deliver($acOut, 'vessel', 'vessel', 'T', 'body', 3, ['mmsi' => 1]);
+    $testRes = Alert::deliver($acOut, 'test', 'test', 'T', 'body', 3);
+    check('failed message queued', $res === ['webhook' => 'HTTP 502: bad gateway'] && $testRes !== []
+        && (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 1);
+    check('not retried before its time', AISSeaStats\Outbox::retry(time()) === 0);
+    $down = false;
+    check('retried and sent', AISSeaStats\Outbox::retry(time() + 61) === 1 && (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 0);
+    $down = true;
+    Alert::deliver($acOut, 'vessel', 'vessel', 'T', 'body', 3);
+    $tOut = time();
+    foreach ([61, 400, 1400, 5200, 9000] as $dt) {
+        AISSeaStats\Outbox::retry($tOut + $dt);
+    }
+    check('given up after five attempts', (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 0);
+    Alert::$http = null;
+    Settings::set('alerts', $keepAlerts);
 }
 
 echo "{$pass} passed, {$fail} failed\n";

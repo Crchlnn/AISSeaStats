@@ -56,7 +56,7 @@
       return r.json();
     });
   }
-  var locale = cfg.lang === 'fr' ? 'fr-FR' : 'en-GB';
+  var locale = cfg.locale || 'en-GB'; // from lang/<code>.json "_locale" (1.3.0)
   var nf = new Intl.NumberFormat(locale);
   var nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   function num(n) { return n == null ? '–' : nf.format(n); }
@@ -680,9 +680,20 @@
     }
   }
 
+  // 1.3.0: the heat layer cannot draw on a map without size (hidden tab, folded card); it is drawn again when shown.
+  if (window.L && L.HeatLayer && L.HeatLayer.prototype._redraw) {
+    var heatRedraw = L.HeatLayer.prototype._redraw;
+    L.HeatLayer.prototype._redraw = function () {
+      if (this._map && !this._map.getContainer().offsetWidth) { this._frame = null; return; }
+      return heatRedraw.apply(this, arguments);
+    };
+  }
   function renderDensity(data) {
     var el = $('density-map');
     if (typeof L.heatLayer !== 'function') { return; }
+    // 1.3.0: a hidden map (other tab, folded card) has no size and the heat layer cannot draw: drawn when shown.
+    if (!el.offsetWidth) { state.pendingDensity = data; return; }
+    state.pendingDensity = null;
     if (!state.maps.density) {
       state.maps.density = baseMap(el, { maxZoom: 13, zoomSnap: 0.5 });
       state.maps.densityStation = L.layerGroup().addTo(state.maps.density);
@@ -1749,6 +1760,7 @@
     loadTop();
     loadSignal();
     loadConstellation();
+    loadTab(); // 1.3.0: the passages or health tab, when it is the one shown
   }
   function stamp() { $('updated').textContent = t('refresh.at', { t: fmtHour.format(new Date()) }); }
   function rerender() {
@@ -1762,6 +1774,300 @@
     if (constState.data) { renderConstellation(constState.data); }
   }
 
+  // ---------- Tabs (1.3.0): statistics, passages, station health ----------
+  var TABS = ['stats', 'passages', 'health'];
+  var tabState = { tab: 'stats', statsDirty: false };
+  function showTab(name, focus) {
+    if (TABS.indexOf(name) < 0) { name = 'stats'; }
+    tabState.tab = name;
+    // Maps framed while the statistics were hidden are framed again once they are shown.
+    if (name !== 'stats') { tabState.statsDirty = true; }
+    TABS.forEach(function (n) {
+      var btn = $('tab-btn-' + n), on = n === name;
+      btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
+      btn.classList.toggle('on', on);
+      $('tab-' + n).hidden = !on;
+    });
+    if (focus) { $('tab-btn-' + name).focus(); }
+    $('cards-reset').hidden = name !== 'stats' || foldCount() === 0;
+    if (history.replaceState) {
+      history.replaceState(null, '', location.pathname + location.search + (name === 'stats' ? '' : '#' + name));
+    }
+    if (name === 'stats') {
+      // Maps and charts drawn while hidden have no size: give them their place again.
+      Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
+      Object.keys(state.charts).forEach(function (k) { if (state.charts[k] && state.charts[k].resize) { state.charts[k].resize(); } });
+      if (state.pendingDensity) { renderDensity(state.pendingDensity); }
+      if (tabState.statsDirty) {
+        tabState.statsDirty = false;
+        state.densityRange = null;
+        if (last.routes) { renderRoutes(last.routes); }
+        if (last.polar) { renderPolar(last.polar); }
+        if (constState.data) { renderConstellation(constState.data); }
+      }
+    }
+    loadTab();
+  }
+  function loadTab() {
+    if (tabState.tab === 'passages') { loadPassages(); }
+    if (tabState.tab === 'health') { loadHealth(); }
+  }
+  document.querySelector('.tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (b) { showTab(b.getAttribute('data-tab')); }
+  });
+  document.querySelector('.tabs').addEventListener('keydown', function (e) {
+    var i = TABS.indexOf(tabState.tab);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      showTab(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
+    }
+  });
+
+  // ---------- Passage explorer (1.3.0) ----------
+  var pxState = { page: 0, id: null, map: null, flagsKnown: '', zonesKnown: '' };
+  function pxParams() {
+    var f = $('px-filters'), p = { days: range().days, page: pxState.page };
+    ['type', 'flag', 'zone', 'min', 'sort'].forEach(function (k) { if (f.elements[k].value) { p[k] = f.elements[k].value; } });
+    return p;
+  }
+  function fillSelect(sel, values, label) {
+    var cur = sel.value;
+    sel.innerHTML = '<option value="">' + esc(t('px.any')) + '</option>' + values.map(function (v) {
+      return '<option value="' + esc(v) + '">' + esc(label(v)) + '</option>';
+    }).join('');
+    if (values.indexOf(cur) >= 0) { sel.value = cur; }
+  }
+  function loadPassages() {
+    api('passages', pxParams()).then(latest('passages', renderPassages)).catch(fail('passages'));
+  }
+  function renderPassages(d) {
+    var f = $('px-filters');
+    if (d.flags.join() !== pxState.flagsKnown) {
+      pxState.flagsKnown = d.flags.join();
+      fillSelect(f.elements.flag, d.flags.slice().sort(function (a, b) { return countryName(a).localeCompare(countryName(b)); }),
+        function (c) { return flag(c) + ' ' + countryName(c); });
+    }
+    if (d.zones.join() !== pxState.zonesKnown) {
+      pxState.zonesKnown = d.zones.join();
+      fillSelect(f.elements.zone, d.zones, zoneLabel);
+    }
+    $('px-count').textContent = t('px.count', { n: num(d.total), period: periodLabel() });
+    var tb = $('px-table').querySelector('tbody');
+    if (!d.rows.length) {
+      tb.innerHTML = '<tr><td class="muted">' + esc(t('px.none')) + '</td></tr>';
+    } else {
+      tb.innerHTML = d.rows.map(function (r) {
+        var cat = typeCat(r.shiptype, r.vclass);
+        return '<tr class="px-row' + (String(r.id) === String(pxState.id) ? ' on' : '') + '" data-id="' + esc(r.id) + '" tabindex="0">' +
+          '<td><span class="type-dot" data-color="' + esc(TYPE_COLORS[cat] || TYPE_COLORS.other) + '"></span>' +
+          '<b>' + esc(vname(r)) + '</b><span class="type">' + esc(flag(r.country)) + ' ' + esc(t('type.' + cat)) + ' · ' +
+          esc(zoneLabel(r.entry_zone)) + ' → ' + esc(zoneLabel(r.exit_zone)) + '</span></td>' +
+          '<td class="r">' + esc(fmtDateTime.format(new Date(r.start_ts * 1000))) + '<span class="type">' + esc(duration(r.end_ts - r.start_ts)) +
+          (r.max_dist_nm != null ? ' · ' + esc(nm(r.max_dist_nm)) : '') + '</span></td></tr>';
+      }).join('');
+    }
+    // Colours set from script: the page's security policy refuses inline style attributes.
+    Array.prototype.forEach.call(tb.querySelectorAll('.type-dot'), function (dot) { dot.style.background = dot.getAttribute('data-color'); });
+    // The shared pager offers page sizes; this list keeps 50 rows a page, so its size buttons are left out.
+    renderPager('px-pager', { total: d.total, limit: d.limit, page: d.page }, function (pg) { pxState.page = pg; loadPassages(); });
+    var seg = $('px-pager').querySelector('.seg');
+    if (seg) { seg.remove(); }
+  }
+  $('px-filters').addEventListener('change', function () { pxState.page = 0; loadPassages(); });
+  function pickPassage(id) {
+    pxState.id = id;
+    Array.prototype.forEach.call($('px-table').querySelectorAll('.px-row'), function (tr) { tr.classList.toggle('on', tr.getAttribute('data-id') === String(id)); });
+    var box = $('px-detail');
+    box.innerHTML = '<p class="muted small">' + esc(t('status.loading')) + '</p>';
+    api('passage', { id: id }).then(latest('passage', function (p) {
+      var cat = typeCat(p.shiptype, p.vclass);
+      box.innerHTML = '<h3>' + vlink(p) + '</h3><p class="small">' + esc(flag(p.country)) + ' ' + esc(t('type.' + cat)) + ' · MMSI ' + esc(p.mmsi) + '</p>' +
+        '<dl class="px-facts"><dt>' + esc(t('px.from_to')) + '</dt><dd>' + esc(zoneLabel(p.entry_zone)) + ' → ' + esc(zoneLabel(p.exit_zone)) + '</dd>' +
+        '<dt>' + esc(t('px.when')) + '</dt><dd>' + esc(fmtDateTime.format(new Date(p.start_ts * 1000))) + ' – ' + esc(fmtDateTime.format(new Date(p.end_ts * 1000))) +
+        ' (' + esc(duration(p.end_ts - p.start_ts)) + ')</dd>' +
+        '<dt>' + esc(t('px.furthest')) + '</dt><dd>' + esc(nm(p.max_dist_nm)) + '</dd>' +
+        '<dt>' + esc(t('px.moved')) + '</dt><dd>' + esc(nm(p.moved_nm)) + '</dd>' +
+        '<dt>' + esc(t('px.msgs')) + '</dt><dd>' + esc(num(p.msgs)) + '</dd></dl>' +
+        (p.track.length > 1 ? '<div class="map px-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
+      if (pxState.map) { pxState.map.remove(); pxState.map = null; }
+      if (p.track.length > 1) {
+        var map = pxState.map = baseMap($('px-map'), { zoomControl: true });
+        var pts = p.track.map(function (q) { return [q[0], q[1]]; });
+        L.polyline(pts, { color: TYPE_COLORS[cat] || css('--series-1'), weight: 3, opacity: 0.9 }).addTo(map);
+        L.circleMarker(pts[0], { radius: 5, color: css('--surface'), weight: 2, fillColor: css('--series-3'), fillOpacity: 1 })
+          .bindTooltip(esc(t('px.entry')) + ' · ' + esc(fmtDateTime.format(new Date(p.track[0][2] * 1000)))).addTo(map);
+        L.circleMarker(pts[pts.length - 1], { radius: 5, color: css('--surface'), weight: 2, fillColor: css('--series-2'), fillOpacity: 1 })
+          .bindTooltip(esc(t('px.exit')) + ' · ' + esc(fmtDateTime.format(new Date(p.track[p.track.length - 1][2] * 1000)))).addTo(map);
+        var st = stationLatLng();
+        if (st) { L.circleMarker(st, { radius: 4, color: css('--surface'), weight: 2, fillColor: css('--text-2'), fillOpacity: 1 }).bindTooltip(esc(cfg.station.name)).addTo(map); }
+        map.fitBounds(pts, { padding: [16, 16], maxZoom: 13 });
+        setTimeout(function () { map.invalidateSize(); }, 60);
+      }
+      if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    })).catch(function () { box.innerHTML = '<p class="muted small">' + esc(t('error.load')) + '</p>'; });
+  }
+  $('px-table').addEventListener('click', function (e) {
+    if (e.target.closest('.vlink')) { return; }
+    var tr = e.target.closest('.px-row');
+    if (tr) { pickPassage(tr.getAttribute('data-id')); }
+  });
+  $('px-table').addEventListener('keydown', function (e) {
+    var tr = e.target.closest('.px-row');
+    if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickPassage(tr.getAttribute('data-id')); }
+  });
+
+  // ---------- Station health (1.3.0) ----------
+  var CHECKS = ['input', 'reception', 'rate', 'channels', 'gain', 'frequency'];
+  function statusDot(st) { return '<span class="dot ' + (st === 'ok' ? 'good' : st === 'down' ? 'critical' : st ? 'warning' : 'none') + '"></span>'; }
+  function loadHealth() {
+    api('health', { days: range().days }).then(latest('health', renderHealth)).catch(fail('health'));
+  }
+  function renderHealth(d) {
+    var rx = d.receiver, sw = d.software, body = $('rx-body'), html = '';
+    var swLine = sw.version ? '<p class="small">' + esc(sw.version) + (sw.engine ? ' · ' + esc(t('hx.engine', { e: sw.engine })) : '') +
+      (sw.device ? ' · ' + esc(sw.device) : '') + '</p>' : '<p class="muted small">' + esc(t('hx.no_version')) + '</p>';
+    if (!rx) {
+      html = swLine + '<p class="muted small">' + esc(t('hx.not_connected')) + '</p>';
+      $('rx-when').textContent = '';
+    } else {
+      $('rx-when').textContent = rx.ts ? t('hx.read_at', { t: fmtDateTime.format(new Date(rx.ts * 1000)) }) : '';
+      var warn = rx.error || rx.stale ? '<p class="small warn-line">' + esc(t('hx.unreachable')) + '</p>' : '';
+      var share = rx.ch_a != null && rx.ch_b != null && rx.ch_a + rx.ch_b > 0 ? Math.round(rx.ch_a * 100 / (rx.ch_a + rx.ch_b)) : null;
+      var tiles = [
+        [t('hx.status'), statusDot(rx.status) + esc(rx.status ? t('hx.st.' + rx.status) : '–')],
+        [t('hx.msgs_min'), esc(num(rx.msgs))],
+        [t('hx.channels_ab'), share == null ? '–' : esc(share + ' % / ' + (100 - share) + ' %')],
+        [t('hx.noise'), rx.noise == null ? '–' : esc(nf1.format(rx.noise) + NB + (rx.noise_unit || 'dB')) +
+          (rx.noise_delta != null ? '<span class="sub">' + esc(t('hx.vs_week', { d: (rx.noise_delta > 0 ? '+' : '') + nf1.format(rx.noise_delta) })) + '</span>' : '')],
+        [t('hx.clip'), rx.clip == null ? '–' : esc(nf1.format(rx.clip) + NB + '%')],
+        [t('hx.ppm'), rx.ppm == null ? '–' : esc((rx.ppm > 0 ? '+' : '') + nf1.format(rx.ppm) + NB + 'ppm')]
+      ];
+      html = warn + '<div class="rx-tiles">' + tiles.map(function (x) { return '<div><span class="muted small">' + esc(x[0]) + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>';
+      var checks = CHECKS.filter(function (k) { return rx.checks && rx.checks[k]; });
+      if (checks.length) {
+        html += '<ul class="rx-checks">' + checks.map(function (k) {
+          var v = rx.checks[k];
+          return '<li>' + statusDot(v === 'learning' || v === 'unknown' ? null : v) + esc(t('hx.check.' + k)) + ' <span class="muted">' + esc(t('hx.cv.' + v)) + '</span></li>';
+        }).join('') + '</ul>';
+      }
+      if (rx.receivers && rx.receivers.length) {
+        html += '<p class="small">' + rx.receivers.map(function (r) {
+          return statusDot(r.status) + esc(r.label || '?') + ' <span class="muted">(' + esc(t('hx.per_min', { n: num(r.msgs) })) + ')</span>';
+        }).join(' · ') + '</p>';
+      }
+      if (rx.gps) {
+        html += '<p class="small">' + statusDot(rx.gps.status) + esc(t('hx.gps', { fix: rx.gps.fix || '?', n: rx.gps.sats == null ? '–' : rx.gps.sats })) +
+          (rx.gps.jamming === 'suspected' ? ' · <b>' + esc(t('hx.jamming')) + '</b>' : '') + '</p>';
+      }
+      html += swLine;
+    }
+    if (d.roaming) { html += '<p class="muted small">' + esc(t('hx.roaming')) + '</p>'; }
+    body.innerHTML = html;
+
+    // Messages per hour by channel, with the average signal level.
+    var hours = d.hours;
+    $('hx-ch-note').textContent = hours.length ? t('hx.ch_note', { a: num(hours.reduce(function (x, h) { return x + h.a; }, 0)), b: num(hours.reduce(function (x, h) { return x + h.b; }, 0)) }) : '';
+    var lbl = function (ts) { return range().days <= 2 ? fmtDateTime.format(new Date(ts * 1000)) : fmtDate.format(new Date(ts * 1000)); };
+    makeChart('chart-channels', {
+      type: 'bar',
+      data: {
+        labels: hours.map(function (h) { return lbl(h.h); }),
+        datasets: [
+          { label: t('hx.ch_a'), data: hours.map(function (h) { return h.a; }), backgroundColor: css('--series-1'), stack: 'm', yAxisID: 'y' },
+          { label: t('hx.ch_b'), data: hours.map(function (h) { return h.b; }), backgroundColor: css('--series-3'), stack: 'm', yAxisID: 'y' },
+          { type: 'line', label: t('hx.signal'), data: hours.map(function (h) { return h.sig; }), borderColor: css('--series-2'),
+            backgroundColor: css('--series-2'), borderWidth: 1.5, pointRadius: 0, spanGaps: false, yAxisID: 'y2', tension: 0.2 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 } },
+          y: { stacked: true, beginAtZero: true, title: { display: true, text: t('hx.msgs_hour') } },
+          y2: { position: 'right', grid: { display: false }, title: { display: true, text: 'dB' } }
+        },
+        plugins: { legend: { labels: { boxWidth: 12 } } }
+      }
+    });
+
+    // Noise floor and clipping read from AIS-catcher.
+    var rf = rx && rx.hourly ? rx.hourly.filter(function (h) { return h.noise != null || h.clip != null; }) : [];
+    $('rf-card').hidden = !rf.length;
+    if (rf.length) {
+      $('hx-rf-note').textContent = t('hx.rf_note', { n: num(rf.length) });
+      makeChart('chart-rf', {
+        type: 'line',
+        data: {
+          labels: rf.map(function (h) { return lbl(h.h); }),
+          datasets: [
+            { label: t('hx.noise'), data: rf.map(function (h) { return h.noise; }), borderColor: css('--series-1'), backgroundColor: css('--series-1'),
+              borderWidth: 2, pointRadius: 0, yAxisID: 'y', tension: 0.2 },
+            { label: t('hx.noise_range'), data: rf.map(function (h) { return h.noise_max; }), borderColor: 'transparent',
+              backgroundColor: hexA(css('--series-1'), 0.15), pointRadius: 0, fill: '+1', yAxisID: 'y' },
+            { label: '', data: rf.map(function (h) { return h.noise_min; }), borderColor: 'transparent', pointRadius: 0, yAxisID: 'y' },
+            { label: t('hx.clip'), data: rf.map(function (h) { return h.clip; }), borderColor: css('--series-2'), backgroundColor: css('--series-2'),
+              borderWidth: 1.5, pointRadius: 0, yAxisID: 'y2', stepped: true }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 } },
+            y: { title: { display: true, text: t('hx.noise') + ' (dB)' } },
+            y2: { position: 'right', beginAtZero: true, suggestedMax: 2, grid: { display: false }, title: { display: true, text: t('hx.clip') + ' (%)' } }
+          },
+          plugins: { legend: { labels: { boxWidth: 12, filter: function (item) { return item.text !== ''; } } } }
+        }
+      });
+    }
+  }
+
+  // ---------- Cards that can be folded (1.3.0), remembered in this browser ----------
+  var FOLD_KEY = 'aisseastats-folded';
+  var folded = {};
+  try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { folded = {}; }
+  function saveFolded() { try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* ignore */ } }
+  function foldCount() { return Object.keys(folded).filter(function (k) { return folded[k]; }).length; }
+  function setFold(card, key, on) {
+    card.classList.toggle('folded', on);
+    var b = card.querySelector('.fold-btn');
+    b.setAttribute('aria-expanded', String(!on));
+    b.title = t(on ? 'cards.expand' : 'cards.collapse');
+    b.setAttribute('aria-label', b.title);
+    if (on) { folded[key] = 1; } else { delete folded[key]; }
+    $('cards-reset').hidden = tabState.tab !== 'stats' || foldCount() === 0;
+    if (!on) {
+      // A chart or map drawn while folded has no size yet.
+      Array.prototype.forEach.call(card.querySelectorAll('canvas'), function (c) { if (state.charts[c.id]) { state.charts[c.id].resize(); } });
+      Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
+      if (constState.data && card.id === 'constellation-card') { renderConstellation(constState.data); }
+      if (state.pendingDensity) { renderDensity(state.pendingDensity); }
+    }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#tab-stats .card'), function (card) {
+    var anchor = card.querySelector('[id]');
+    var key = card.id || (anchor && anchor.id);
+    var h = card.querySelector('h2');
+    if (!key || !h) { return; }
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fold-btn icon-btn';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
+    h.insertBefore(b, h.firstChild);
+    b.addEventListener('click', function () { setFold(card, key, !card.classList.contains('folded')); saveFolded(); });
+    setFold(card, key, !!folded[key]);
+  });
+  $('cards-reset').addEventListener('click', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('#tab-stats .card.folded'), function (card) {
+      var anchor = card.querySelector('[id]');
+      setFold(card, card.id || anchor.id, false);
+    });
+    folded = {};
+    saveFolded();
+  });
+
   chartTheme();
   loadSummary();
   loadCounts();
@@ -1769,6 +2075,8 @@
   loadPeriodWidgets();
   loadRecords();
   stamp();
+  // Tab from the address (#passages, #health): a link can open the health tab directly.
+  showTab((location.hash || '').replace('#', ''));
   // Link from an alert (1.2.0): ?mmsi=123456789 opens that vessel's card.
   (function () {
     var m = /[?&]mmsi=(\d{1,9})(?:&|$)/.exec(location.search);

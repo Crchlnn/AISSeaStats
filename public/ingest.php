@@ -11,9 +11,12 @@ declare(strict_types=1);
 
 require __DIR__ . '/../src/bootstrap.php';
 
+\AISSeaStats\Web::privatePage(); // never on the public port (1.3.0)
+
 use AISSeaStats\Db;
 use AISSeaStats\Ingest;
 use AISSeaStats\Net;
+use AISSeaStats\Receiver;
 use AISSeaStats\Settings;
 use AISSeaStats\Web;
 
@@ -66,7 +69,25 @@ $station = null;
 try {
     $decoded = Ingest::decodeBody($body, (string) ($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''));
     $station = $decoded['station'];
-    $result = (new Ingest())->process($decoded['msgs']);
+    $ingest = new Ingest();
+    if ($decoded['envelope'] !== null) {
+        // 1.3.0: what AIS-catcher says of itself, and the station's position when it moves (roaming station).
+        // Never a reason to refuse the batch.
+        try {
+            $info = Receiver::envelopeInfo($decoded['envelope']);
+            if ($info !== null) {
+                Receiver::keepInfo($info, time());
+            }
+            $pos = Settings::get('station_roaming') ? Receiver::envelopePosition($decoded['envelope']) : null;
+            if ($pos !== null) {
+                Receiver::moveStation($pos[0], $pos[1], time());
+                $ingest->useStation($pos[0], $pos[1]);
+            }
+        } catch (Throwable $e) {
+            error_log('[aisseastats] ingest envelope: ' . $e->getMessage());
+        }
+    }
+    $result = $ingest->process($decoded['msgs']);
     log_batch($station, strlen($body), $result['received'], $result['accepted'], $started, null, Ingest::rejectedSummary($result['rejected']));
     Web::json(['ok' => true] + $result);
 } catch (InvalidArgumentException $e) {

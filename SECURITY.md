@@ -33,5 +33,9 @@ You should get an answer within a week.
   without Linux capabilities. The database port is not published. Since 1.2.2 `docker-compose.yml` also drops
   the web container's capabilities except SETUID, SETGID and KILL, and sets `no-new-privileges` on every
   container (`docker-compose.hardened.yml` is kept for old commands only).
+- 1.3.0: the optional public port (docker-compose.public.yml) serves only the statistics page, its API and the
+  public downloads. lighttpd refuses the private pages there (docker/lighttpd-public.conf) and PHP refuses them again
+  (Web::privatePage) from a server variable set by lighttpd for that port only, which a client cannot send. The
+  receiver health is read from the address the admin gives (AIS-catcher's web API), with a 10 s timeout.
 - Exported CSV files guard against formula injection: a text cell starting with `=`, `+`, `-` or `@` is prefixed
   with an apostrophe.

@@ -2,10 +2,33 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.3.0 — 2026-12-02
+
+Three tabs, a passage explorer, the station's health, a public port, languages in one file each, roaming stations.
+
+New
+- The statistics page has three tabs, all following the period chosen at the top: Statistics, Passages, Station health; a link opens one directly (`#passages`, `#health`)
+- Statistics: each card folds away with the arrow before its title, remembered in the browser; "Show all cards" brings them back
+- Passage explorer: the passages of the period, filtered by type, flag, zone (entry or exit) and minimum length, newest, longest or furthest first, with each passage's details and track on a map
+- Station health: messages per hour by channel (A and B) with the average signal level; station reception (moved from the bottom of the page); and, when the admin gives AIS-catcher's web address (Admin → Receiver), what AIS-catcher says of its receiver every minute through its web API (`GET /api/v1/health`, AIS-catcher 0.71 or later): status and checks, messages per minute, channel balance, noise floor and its gap to the week's median, clipping, frequency offset, receivers, GPS. Noise floor and clipping are charted hour by hour and kept 90 days, to compare before and after a change of gain or antenna
+- AIS-catcher's version, decoder and device, sent with each post, are kept: version and decoder on the health tab, the device (serial, settings) in the admin only
+- Home Assistant: five more sensors when AIS-catcher's web address is set: receiver status, noise floor, clipping, frequency offset, messages per minute
+- Optional public port (8096 by default) that serves only the statistics page, its API and the public downloads: the admin, the setup wizard, the ingestion endpoint and the admin exports are refused there by the web server and again by PHP. Turned on from `.env` (`COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml`), no rebuild; port 8095 does not change. Requested by @kx1t
+- Languages: one file per language (`lang/<code>.json`, with its name, locale and decimal separator); the menus, the browser's choice (including regional variants such as pt-BR), numbers and dates follow the files present, missing texts are shown in English. `php bin/lang-check.php` lists what a translation still misses; guide for translators: docs/TRANSLATING.md
+- Roaming station (boat, vehicle), Admin → Station: the position AIS-catcher sends with each post moves the station; distances, range and directions are measured from where it is at that moment
+- Messages a channel refuses or does not answer (alerts, vessel alerts, summaries) are sent again after 1, 5, 15 and 60 minutes, then given up; those waiting are listed in the admin
+- Documentation: setting up with ShipFeeder (native AISSeaStats output by @kx1t), public port, health tab, translating
+
+Fixes
+- 1.2.4 changelog and README: the PR #6 credit no longer says "first outside contribution" (@Phil353556 contributed before)
+- Admin figures (megabytes, counts) use the language's decimal separator
+
+Database: migration 015 (receiver health per minute, roaming station track, messages waiting to be sent again), applied automatically.
+
 ## 1.2.4 — 2026-12-01
 
 New
-- Vessel alerts: the flag emoji next to the country code ("🇵🇦 PA"), on every channel (ntfy, Telegram, webhook and Discord, e-mail, MQTT). First outside contribution to AISSeaStats, by @dziban303 (PR #6), thank you! Where flags are not drawn (Windows), the two letters show instead
+- Vessel alerts: the flag emoji next to the country code ("🇵🇦 PA"), on every channel (ntfy, Telegram, webhook and Discord, e-mail, MQTT). Contribution by @dziban303 (PR #6), thank you! Where flags are not drawn (Windows), the two letters show instead
 - Daily and weekly summaries: the vessel of the range record and the notable vessels named after their flag. Webhook and MQTT summaries also carry `range_country`
 
 ## 1.2.3 — 2026-11-26

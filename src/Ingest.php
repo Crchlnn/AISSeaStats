@@ -88,7 +88,7 @@ final class Ingest
      * Accepts the default AISCATCHER protocol ({"msgs":[...]}) and the LIST
      * protocol (one JSON message per line).
      *
-     * @return array{station:?string, msgs:array<int, array<string, mixed>>}
+     * @return array{station:?string, msgs:array<int, array<string, mixed>>, envelope:?array<string, mixed>}
      */
     public static function decodeBody(string $body, string $contentEncoding = ''): array
     {
@@ -106,10 +106,12 @@ final class Ingest
         $data = json_decode($body, true, 64);
         if (is_array($data) && isset($data['msgs']) && is_array($data['msgs'])) {
             $station = isset($data['stationid']) && is_scalar($data['stationid']) ? (string) $data['stationid'] : null;
-            return ['station' => $station, 'msgs' => array_values(array_filter($data['msgs'], 'is_array'))];
+            // 1.3.0: the rest of the post (station position, receiver, device) is handed back as the envelope.
+            return ['station' => $station, 'msgs' => array_values(array_filter($data['msgs'], 'is_array')),
+                'envelope' => array_diff_key($data, ['msgs' => 1])];
         }
         if (is_array($data) && isset($data['mmsi'])) {
-            return ['station' => null, 'msgs' => [$data]];
+            return ['station' => null, 'msgs' => [$data], 'envelope' => null];
         }
         $msgs = [];
         foreach (preg_split('/\r?\n/', $body) ?: [] as $line) {
@@ -125,7 +127,14 @@ final class Ingest
         if ($msgs === []) {
             throw new \InvalidArgumentException('no AIS messages found in payload');
         }
-        return ['station' => null, 'msgs' => $msgs];
+        return ['station' => null, 'msgs' => $msgs, 'envelope' => null];
+    }
+
+    /** Roaming station (1.3.0): distances and bearings of this batch from where the station is now. */
+    public function useStation(float $lat, float $lon): void
+    {
+        $this->stLat = $lat;
+        $this->stLon = $lon;
     }
 
     /**

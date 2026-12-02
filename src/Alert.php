@@ -165,22 +165,41 @@ final class Alert
     {
         $results = [];
         foreach (Notify::channels($kind, $cfg) as $ch) {
-            try {
-                match ($ch) {
-                    'ntfy' => self::ntfy($cfg['ntfy'], $title, $text, $priority, $event, (string) ($extra['url'] ?? '')),
-                    'telegram' => self::telegram($cfg['telegram'], $title, $text),
-                    'webhook' => self::webhook($cfg['webhook'], $title, $text, $priority, $event, $kind, $extra),
-                    'email' => self::email($cfg['email'], $title, $text),
-                    'mqtt' => MqttPublisher::event(['event' => $event, 'kind' => $kind, 'title' => $title, 'message' => $text,
-                        'priority' => $priority] + $extra),
-                };
-                $results[$ch] = null;
-            } catch (\Throwable $e) {
-                $results[$ch] = mb_substr($e->getMessage(), 0, 300);
-                error_log('[aisseastats] ' . $kind . ' ' . $ch . ': ' . $e->getMessage());
+            $results[$ch] = self::deliverOne($cfg, $ch, $kind, $event, $title, $text, $priority, $extra);
+            if ($results[$ch] !== null) {
+                // 1.3.0: tried again later (Outbox); a test shows its result at once and is not retried.
+                try {
+                    Outbox::add($ch, $kind, $event, $title, $text, $priority, $extra, $results[$ch], time());
+                } catch (\Throwable $e) {
+                    error_log('[aisseastats] outbox: ' . $e->getMessage());
+                }
             }
         }
         return $results;
+    }
+
+    /**
+     * Send on one channel.
+     * @param array<string, mixed> $cfg
+     * @param array<string, mixed> $extra
+     * @return string|null null when sent, the error otherwise
+     */
+    public static function deliverOne(array $cfg, string $ch, string $kind, string $event, string $title, string $text, int $priority, array $extra = []): ?string
+    {
+        try {
+            match ($ch) {
+                'ntfy' => self::ntfy($cfg['ntfy'], $title, $text, $priority, $event, (string) ($extra['url'] ?? '')),
+                'telegram' => self::telegram($cfg['telegram'], $title, $text),
+                'webhook' => self::webhook($cfg['webhook'], $title, $text, $priority, $event, $kind, $extra),
+                'email' => self::email($cfg['email'], $title, $text),
+                'mqtt' => MqttPublisher::event(['event' => $event, 'kind' => $kind, 'title' => $title, 'message' => $text,
+                    'priority' => $priority] + $extra),
+            };
+            return null;
+        } catch (\Throwable $e) {
+            error_log('[aisseastats] ' . $kind . ' ' . $ch . ': ' . $e->getMessage());
+            return mb_substr($e->getMessage(), 0, 300);
+        }
     }
 
     /** @return array{0: string, 1: string} title, text */
@@ -334,7 +353,7 @@ final class Alert
         $cfg = self::defaults();
         $cfg['enabled'] = isset($p['alert_enabled']);
         $cfg['after_min'] = max(5, min(1440, (int) ($p['alert_after_min'] ?? 30)));
-        $cfg['lang'] = in_array($lang, I18n::LANGS, true) ? $lang : 'auto';
+        $cfg['lang'] = I18n::isLang($lang) ? $lang : 'auto';
 
         $cfg['ntfy']['url'] = rtrim($str('ntfy_url') ?: 'https://ntfy.sh', '/');
         $cfg['ntfy']['topic'] = $str('ntfy_topic', 64);

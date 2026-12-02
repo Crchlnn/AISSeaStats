@@ -171,6 +171,18 @@ Names ending in `.local` (mDNS/Bonjour) usually work in a browser but not inside
 
 The first figures appear within a minute. Routes appear once vessels have left your coverage for 2 hours.
 
+### ShipFeeder
+
+[ShipFeeder](https://github.com/sdr-enthusiasts/docker-shipfeeder) (the sdr-enthusiasts container that runs AIS-catcher and feeds the aggregators) sends to AISSeaStats natively, thanks to [@kx1t](https://github.com/kx1t):
+
+1. Install AISSeaStats as above, up to the setup page (`/setup.php`).
+2. On the ShipFeeder machine, print AIS-catcher's configuration and paste it into the setup page's import box (it fills in the station name and position):
+   ```sh
+   docker exec -it shipfeeder cat /run/aiscatcher/config.json
+   ```
+3. On the next screen, copy the ingestion token and add it to the ShipFeeder container's environment: `AISSEASTATS_FEEDER_KEY=<token>` (see the ShipFeeder README for the address variable).
+4. Recreate the container: `docker compose up -d shipfeeder --force-recreate`.
+
 ## Try it with demo data
 
 ```sh
@@ -214,7 +226,8 @@ Newest first. Details, fixes and database changes for each version: [CHANGELOG.m
 
 | Version | Date | What's new |
 |---|---|---|
-| 1.2.4 | 2026-12-01 | Flag emoji next to the country code in vessel alerts (first outside contribution, by @dziban303, PR #6), and in front of the vessels named in daily and weekly summaries |
+| 1.3.0 | 2026-12-02 | Three tabs: statistics, **passage explorer** (filters, track of each passage) and **station health** (messages by channel, receiver status, noise floor, clipping and frequency offset read from AIS-catcher's web API, GPS); cards that fold away; optional **public port** that never serves the admin; **languages in one file each** (TRANSLATING.md); **roaming station**; messages that failed are sent again; ShipFeeder setup |
+| 1.2.4 | 2026-12-01 | Flag emoji next to the country code in vessel alerts (contribution by @dziban303, PR #6), and in front of the vessels named in daily and weekly summaries |
 | 1.2.3 | 2026-11-26 | Fix: `docker compose -f docker-compose.yml -f docker-compose.hardened.yml` was refused since 1.2.2 (options repeated); the file is now empty, kept for old commands |
 | 1.2.2 | 2026-11-26 | Data you can trust: a bad message is left out on its own (with its reason in the admin), late messages no longer overwrite newer names or move a passage's end backwards, deleting a vessel also removes its range records, "Erase data" really erases everything; downloads (vessels, daily statistics, range as GeoJSON; passages and tracks for the admin); port list of the ports network, "300 NM and beyond" in signal and distance, dates of the speed record; MQTT cleans its old topics after a rename; containers hardened by default and MariaDB upgrades handled at start-up |
 | 1.2.1 | 2026-11-13 | Towboats and pushers no longer tagged "very large" (they declare the length of their convoy); known vessels in the admin match the page, with every transmitter by kind (base stations, aids to navigation by type…); Home Assistant: worker says "offline" when stopped, "unavailable" delay set in the admin (3 min by default), long-term statistics for the range record; dashboard example by @Phil353556 |
@@ -254,6 +267,11 @@ Run the `docker compose` commands from the folder you installed from (the one wi
 
 ## Reading the statistics
 
+The page has three tabs, all following the period chosen at the top (1.3.0): **Statistics**, **Passages** and **Station health**. A link can open a tab directly: `…/#passages`, `…/#health`. On the Statistics tab, the arrow before each card's title folds it away (remembered in that browser); "Show all cards" brings them all back.
+
+- **Passage explorer.** Every passage of the period, filtered by vessel type, flag, zone (entry or exit: your named zones, or the compass sector where the vessel was first or last heard) and minimum length, newest, longest or furthest first, 50 a page. Click a passage for its details and its track on a map (from the positions kept, 30 days by default), entry in green and exit in orange; the name opens the vessel's card.
+- **Station health.** *Receiver*: when the admin gave AIS-catcher's web address (Admin → Receiver), what AIS-catcher says of its receiver, read every minute: status and its checks (input, reception, message rate, channel balance, gain, frequency), messages in the last minute, share of channels A and B, noise floor and its gap to the week's median, clipping, frequency offset (ppm), each receiver and the GPS; with the AIS-catcher version and decoder sent with each post. *Messages by channel*: channels A and B per hour with the average signal level. *Noise floor and clipping*: hour by hour, kept 90 days, to compare before and after a change of gain, antenna or filter. *Station reception*: one cell per hour (moved here from the bottom of the page).
+
 - **Distance bands.** Each vessel is counted once per hour, day or month, in the band of its furthest position: under 20 NM, 20–50 NM, 50 NM and beyond, or *distance unknown* (no position received, or hours recorded before 1.1.0).
 - **Vessel list of a bar.** Clicking a bar lists its vessels with a coloured square for their band (same colours as the chart) and their furthest distance; the totals per band at the top count the whole bar, even when the list stops at 300 vessels. Sort by messages (by name for an hour) or by distance; click a band to list only its vessels, click it again to see them all.
 - **Range records.** Hovering the range chart shows, for each 10° sector, the vessel that set the record and when. Records set before 1.1.1 get their time from the sampled positions when these are still kept (30 days); older ones show their day only.
@@ -281,6 +299,12 @@ Run the `docker compose` commands from the folder you installed from (the one wi
 
 **Photos** added in the admin are limited to 500, 200 MB in all, so that they cannot fill the database and its backups.
 
+**Receiver (1.3.0).** Optional: AIS-catcher's web address (for example `http://192.168.1.20:8100`), its API key if you set one, and the station number (0 for the first). The worker then reads `GET /api/v1/health` every minute (AIS-catcher 0.71 or later, web interface on). The address must be reachable from the AISSeaStats containers: the Pi's network address, not `localhost`. "Save and read now" shows at once whether AIS-catcher answers. The card also shows what AIS-catcher sends with each post: version, decoder, device (product, serial, settings, admin only).
+
+**Roaming station (1.3.0).** For a station on a boat or a vehicle: tick *Roaming station* in Admin → Station. The position AIS-catcher sends with each post (its GPS, or the position set in AIS-catcher) then moves the station: distances, range and directions are measured from where it is at that moment, and the published position follows it (rounded if chosen). The track of the station is kept like the vessels' positions. Leave it off for a fixed station: the GPS position of a fixed station is then ignored.
+
+**Languages (1.3.0).** English and French come with AISSeaStats; any `lang/<code>.json` file adds a language to the menus and to the automatic choice from the browser. Texts missing from a file are shown in English. To translate, see [docs/TRANSLATING.md](docs/TRANSLATING.md).
+
 **Very large vessels and tows.** A towboat or pusher often declares the length of its whole convoy (a 15 m boat pushing barges sends 250 m). Since 1.2.1 it is not tagged *very large*, nor taken for the largest vessel in the records: AIS types 31, 32 and 52, inland push-tow and pusher codes, and any vessel seen with the navigational status "towing" or "pushing ahead". The rule has an option to count them anyway.
 
 **Known vessels** in the admin is the same figure as *all time* on the page. Click it to see every transmitter the station heard, by kind: class A and B vessels, search and rescue aircraft, distress beacons, and the base stations and aids to navigation (lighthouses, buoys…) that the page leaves out, with the aids by type (lights, cardinal and lateral marks…; recorded since 1.2.1).
@@ -306,7 +330,7 @@ AIS-catcher does not tell you when reception stops. AISSeaStats can: in the admi
 - **Webhook**: a JSON POST readable by Discord, Slack, Mattermost, Gotify, Home Assistant or n8n.
 - **E-mail**: through your provider's SMTP server (STARTTLS or SSL/TLS).
 
-“Send a test” checks each channel and shows the error if one fails. These alerts are sent by the Pi itself, so they cannot warn you if the Pi is off or offline: for that, give a **heartbeat** URL (healthchecks.io, Uptime Kuma in Push mode…), called every 5 minutes while reception works.
+“Send a test” checks each channel and shows the error if one fails. Since 1.3.0, a message a channel refuses or does not answer (alert, vessel alert, summary) is sent again after 1, 5, 15 and 60 minutes, then given up; those waiting are listed under the message log. These alerts are sent by the Pi itself, so they cannot warn you if the Pi is off or offline: for that, give a **heartbeat** URL (healthchecks.io, Uptime Kuma in Push mode…), called every 5 minutes while reception works.
 
 <img src="docs/screenshots/admin-alerts.png" alt="Alert settings in the admin page" width="70%">
 
@@ -326,7 +350,7 @@ The webhook and MQTT messages are JSON with `event`, `kind` (`reception`, `vesse
 
 In the admin, **MQTT / Home Assistant**: server (the Mosquitto add-on of Home Assistant, for example), port, user and password, optional TLS (with or without checking the certificate, for a self-signed one on your home network). "Send a test" connects and publishes a test message.
 
-With discovery on (default), an **AISSeaStats** device appears in Home Assistant with its sensors: vessels today, active vessels, new vessels today, messages today, messages in the last hour, today's range, range record, age of the last message, and a *Reception* connectivity sensor. The worker keeps one connection open and publishes every minute:
+With discovery on (default), an **AISSeaStats** device appears in Home Assistant with its sensors: vessels today, active vessels, new vessels today, messages today, messages in the last hour, today's range, range record, age of the last message, and a *Reception* connectivity sensor. With AIS-catcher's web address in Admin → Receiver (1.3.0), five more: receiver status (ok, degraded, down), noise floor (dB), clipping (%), frequency offset (ppm) and messages per minute; they turn unknown when AIS-catcher has not answered for 5 minutes. The worker keeps one connection open and publishes every minute:
 
 | Topic | Content |
 | --- | --- |
@@ -396,6 +420,8 @@ Free photos are shown with author and licence and cached 30 days. Many fishing b
 - Vessel photos are looked up online only for vessels your station received, at most 30 a minute.
 - The background worker container runs as `www-data` without any Linux capability; the database port is not published. Since 1.2.2 the web container keeps only the capabilities its servers need (SETUID, SETGID, KILL) and no container can gain privileges (`no-new-privileges`), in `docker-compose.yml` itself; `docker-compose.hardened.yml` is no longer needed (kept so that old commands still work).
 - Public downloads (vessels, daily statistics, range) contain what the page already shows; passages and tracks need the admin session.
+- The optional public port (1.3.0) never serves the admin, the setup wizard, the ingestion endpoint or the admin exports: the web server refuses them and PHP checks again, from a marker that only the web server can set. The Station health tab shows nothing private (no device serial, settings or GPS position).
+- A roaming station publishes where it is (rounded to about 1 km if chosen): keep that in mind before making its page public.
 - Each query of the public API is stopped after 20 seconds, so that nobody can keep the database busy; the image build fails if a required PHP extension is missing; a (non-blocking) warning is shown for an admin password under 8 characters.
 - MQTT checks the server's TLS certificate unless you turn it off; passwords and tokens are never shown back in the admin.
 - Radio reception and redistribution of AIS data depend on local regulations.
@@ -403,6 +429,18 @@ Free photos are shown with author and licence and cached 30 days. Many fishing b
 ## Exposing to the Internet
 
 AISSeaStats is made for a home network. If you want the page reachable from outside:
+
+**Public port (1.3.0, recommended).** A second port serves only the statistics page, its API and the public downloads; the admin, the setup wizard and the ingestion endpoint answer "not found" there (refused by the web server, and checked again by PHP). Port 8095 does not change: AIS-catcher, ShipFeeder and your bookmarks keep using it. To turn it on, add to `.env`, then run `docker compose up -d` (no rebuild):
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.public.yml
+AISSEASTATS_PUBLIC_PORT=8096          # optional: another port if 8096 is taken
+AISSEASTATS_PUBLIC_BIND=127.0.0.1     # optional: only from this machine (reverse proxy on the same Pi)
+```
+
+Then point your reverse proxy (or router) at **8096**, never at 8095. Without these lines nothing changes and no extra port is reserved. If the port is taken, `docker compose up` says so ("port is already allocated"): choose another one.
+
+**Without the public port**, the reverse proxy has to keep the private pages out itself:
 
 1. **Put a reverse proxy with HTTPS in front** (Caddy, Nginx Proxy Manager, Traefik, Cloudflare Tunnel…), never port 8095 directly. Example with Caddy, which gets the certificate by itself:
 
@@ -438,6 +476,7 @@ php tests/run.php                                         # unit tests
 DB_HOST=127.0.0.1 DB_NAME=test DB_USER=… DB_PASSWORD=… php tests/run.php   # + integration tests
 MQTT_TEST_HOST=127.0.0.1 …  php tests/run.php            # + MQTT tests against a broker (Mosquitto)
 sh tests/stack.sh                                         # end-to-end test of a running Docker stack (CI)
+php bin/lang-check.php                                    # what each translation still misses (docs/TRANSLATING.md)
 ```
 
 Stack: PHP 8.3 without framework, MariaDB, vanilla JavaScript with [Chart.js](https://www.chartjs.org/), [Leaflet](https://leafletjs.com/) and [Leaflet.heat](https://github.com/Leaflet/Leaflet.heat) bundled in `public/assets/vendor`. Scoping notes: [docs/CADRAGE.md](docs/CADRAGE.md), [docs/CADRAGE-1.2.0.md](docs/CADRAGE-1.2.0.md).

@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../src/bootstrap.php';
 
+\AISSeaStats\Web::privatePage(); // never on the public port (1.3.0)
+
 use AISSeaStats\Alert;
 use AISSeaStats\DataReset;
 use AISSeaStats\Db;
@@ -18,8 +20,10 @@ use AISSeaStats\Insights;
 use AISSeaStats\LoginGuard;
 use AISSeaStats\MqttPublisher;
 use AISSeaStats\Notify;
+use AISSeaStats\Outbox;
 use AISSeaStats\Page;
 use AISSeaStats\PortNames;
+use AISSeaStats\Receiver;
 use AISSeaStats\Rules;
 use AISSeaStats\Settings;
 use AISSeaStats\Web;
@@ -38,6 +42,7 @@ $newToken = null;
 $alertTest = null;
 $alertDraft = null;
 $mqttTest = null;
+$rxTest = null;
 $mqttDraft = null;
 $notifyTest = null;
 $action = (string) ($_POST['action'] ?? '');
@@ -140,12 +145,13 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 Settings::set('station_lat', round((float) $lat, 6));
                 Settings::set('station_lon', round((float) $lon, 6));
                 Settings::set('timezone', $tz);
-                Settings::set('lang', in_array($_POST['lang'] ?? '', ['fr', 'en'], true) ? $_POST['lang'] : 'auto');
+                Settings::set('lang', I18n::isLang((string) ($_POST['lang'] ?? '')) ? (string) $_POST['lang'] : 'auto');
                 Settings::set('max_range_nm', max(5, min(3000, (int) ($_POST['max_range_nm'] ?? 1500))));
                 Settings::set('passage_gap_min', max(15, min(1440, (int) ($_POST['passage_gap_min'] ?? 120))));
                 Settings::set('position_retention_days', max(1, min(365, (int) ($_POST['position_retention_days'] ?? 30))));
                 Settings::set('enrich_enabled', isset($_POST['enrich_enabled']));
                 Settings::set('public_position_round', isset($_POST['public_position_round']));
+                Settings::set('station_roaming', isset($_POST['station_roaming']));
                 Settings::set('map_tiles', $tiles);
                 Settings::set('map_attribution', mb_substr(strip_tags((string) ($_POST['map_attribution'] ?? '')), 0, 200));
                 Settings::set('public_url', $publicUrl);
@@ -239,7 +245,7 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 } catch (RuntimeException $e) {
                     throw new InvalidArgumentException(I18n::t('admin.ports_failed', ['e' => $e->getMessage()]));
                 }
-                $flash[] = ['ok', I18n::t('admin.ports_done', ['n' => number_format($n, 0, ',', "\u{202F}")])];
+                $flash[] = ['ok', I18n::t('admin.ports_done', ['n' => I18n::num($n, 0)])];
                 break;
 
             case 'ports_clear':
@@ -300,6 +306,23 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $alertTest = Alert::configured($cfg) === [] ? [] : Alert::test();
                 } else {
                     $flash[] = ['ok', I18n::t('admin.alert_saved')];
+                }
+                break;
+
+            case 'receiver':
+                try {
+                    $rc = Receiver::fromForm($_POST);
+                } catch (InvalidArgumentException $e) {
+                    throw new InvalidArgumentException(I18n::t('admin.rx_invalid', ['f' => I18n::t('admin.rx_f_' . $e->getMessage())]));
+                }
+                Settings::set('receiver', $rc);
+                if ($rc['url'] === '') {
+                    Settings::set('receiver_health', null);
+                    $flash[] = ['ok', I18n::t('admin.alert_saved')];
+                } else {
+                    // Saved and read at once, so that the admin sees whether AIS-catcher answers.
+                    $snap = Receiver::poll(time(), $rc);
+                    $rxTest = ($snap['error'] ?? null) === null ? '' : (string) $snap['error'];
                 }
                 break;
 
@@ -419,7 +442,7 @@ $heartbeat = (int) Settings::get('worker_heartbeat');
 $dbSize = (int) Db::value('SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE()');
 // MariaDB's redo log has a fixed size (96 MB by default) and explains most of the Docker volume's size.
 $redoLog = (int) (Db::value('SELECT @@innodb_log_file_size') ?? 0);
-$mb = static fn (int $bytes): string => I18n::t('unit.mb', ['n' => number_format($bytes / 1048576, $bytes < 10485760 ? 1 : 0, ',', "\u{202F}")]);
+$mb = static fn (int $bytes): string => I18n::t('unit.mb', ['n' => I18n::num($bytes / 1048576, $bytes < 10485760 ? 1 : 0)]);
 $counts = Db::one("SELECT (SELECT COUNT(*) FROM position) positions, (SELECT COUNT(*) FROM passage) passages");
 // 1.2.1: the same vessel count as the public page; base stations and aids to navigation apart, detailed in a dialog.
 $tx = Insights::transmitters();
@@ -472,13 +495,13 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <div class="health">
     <div><?= $t('admin.last_batch') ?><b><?= Web::e($lastBatch ? $ago((int) $lastBatch['ts']) : I18n::t('admin.never')) ?></b></div>
     <div><?= $t('admin.batches_hour') ?><b><?= (int) $hour['batches'] ?></b></div>
-    <div><?= $t('admin.msgs_hour') ?><b><?= number_format((int) $hour['msgs'], 0, ',', ' ') ?></b></div>
+    <div><?= $t('admin.msgs_hour') ?><b><?= I18n::num((int) $hour['msgs'], 0) ?></b></div>
     <div><?= $t('admin.avg_ms') ?><b><?= (int) $hour['ms'] ?> ms</b></div>
     <div><?= $t('admin.worker') ?><b><?= Web::e($heartbeat ? $ago($heartbeat) : I18n::t('admin.never')) ?></b></div>
     <div><?= $t('admin.db_size') ?><b><?= Web::e($mb($dbSize)) ?></b></div>
-    <div><button type="button" class="health-btn" data-open="tx-dialog" aria-haspopup="dialog"><?= $t('admin.vessels') ?><b><?= number_format($tx['vessels'], 0, ',', ' ') ?></b>
-      <?php if ($tx['infra'] > 0): ?><span class="sub"><?= $t('admin.tx_plus', ['n' => number_format($tx['infra'], 0, ',', ' ')]) ?></span><?php endif; ?></button></div>
-    <div><?= $t('admin.positions') ?><b><?= number_format((int) $counts['positions'], 0, ',', ' ') ?></b></div>
+    <div><button type="button" class="health-btn" data-open="tx-dialog" aria-haspopup="dialog"><?= $t('admin.vessels') ?><b><?= I18n::num($tx['vessels'], 0) ?></b>
+      <?php if ($tx['infra'] > 0): ?><span class="sub"><?= $t('admin.tx_plus', ['n' => I18n::num($tx['infra'], 0)]) ?></span><?php endif; ?></button></div>
+    <div><?= $t('admin.positions') ?><b><?= I18n::num((int) $counts['positions'], 0) ?></b></div>
   </div>
   <p class="muted small"><?= $t('admin.db_size_help', ['log' => $mb($redoLog)]) ?></p>
   <?php if ($heartbeat && $now - $heartbeat > 300): ?>
@@ -486,7 +509,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <?php endif; ?>
   <?php if ($rejectedHour): ?>
     <p class="muted small"><?= $t('admin.rejected_hour') ?>
-      <?= Web::e(implode(' · ', array_map(static fn (string $why, int $n): string => I18n::t('admin.reject.' . $why, ['n' => number_format($n, 0, ',', ' ')]), array_keys($rejectedHour), $rejectedHour))) ?></p>
+      <?= Web::e(implode(' · ', array_map(static fn (string $why, int $n): string => I18n::t('admin.reject.' . $why, ['n' => I18n::num($n, 0)]), array_keys($rejectedHour), $rejectedHour))) ?></p>
   <?php endif; ?>
   <?php if ($lastError): ?>
     <p class="muted small"><?= $t('admin.last_error', ['a' => $ago((int) $lastError['ts'])]) ?> <code><?= Web::e($lastError['error']) ?></code></p>
@@ -519,6 +542,8 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     </div>
     <label class="check"><input type="checkbox" name="public_position_round"<?= $s['public_position_round'] ? ' checked' : '' ?>> <?= $t('admin.position_round') ?></label>
     <p class="help muted small"><?= $t('admin.position_round_help') ?></p>
+    <label class="check"><input type="checkbox" name="station_roaming"<?= Settings::get('station_roaming') ? ' checked' : '' ?>> <?= $t('admin.roaming') ?></label>
+    <p class="help muted small"><?= $t('admin.roaming_help') ?></p>
     <div class="row">
       <div class="field"><label for="timezone"><?= $t('setup.timezone') ?></label>
         <select id="timezone" name="timezone"><?php foreach (Page::timezones() as $tz): ?>
@@ -526,8 +551,9 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
       <div class="field"><label for="lang"><?= $t('setup.lang') ?></label>
         <select id="lang" name="lang">
           <option value="auto"<?= $s['lang'] === 'auto' ? ' selected' : '' ?>><?= $t('setup.lang_auto') ?></option>
-          <option value="fr"<?= $s['lang'] === 'fr' ? ' selected' : '' ?>>Français</option>
-          <option value="en"<?= $s['lang'] === 'en' ? ' selected' : '' ?>>English</option>
+          <?php foreach (I18n::languages() as $code => $name): ?>
+          <option value="<?= Web::e($code) ?>"<?= $s['lang'] === $code ? ' selected' : '' ?>><?= Web::e($name) ?></option>
+          <?php endforeach; ?>
         </select></div>
     </div>
     <div class="row">
@@ -550,6 +576,43 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <div class="field"><label for="map_attribution"><?= $t('admin.attribution') ?></label>
       <input id="map_attribution" name="map_attribution" value="<?= Web::e($s['map_attribution']) ?>"></div>
     <p><button class="btn" type="submit"><?= $t('admin.save') ?></button></p>
+  </form>
+</section>
+
+<?php
+$rxCfg = Receiver::config();
+$rxSnap = Settings::get('receiver_health');
+$rxInfo = Settings::get('receiver_info');
+?>
+<section class="card" id="receiver">
+  <h2><?= $t('admin.rx') ?></h2>
+  <?php if (is_array($rxInfo)): ?>
+    <p class="small"><?= Web::e(implode(' · ', array_filter([
+        $rxInfo['receiver_description'] ?? null, isset($rxInfo['receiver_engine']) ? I18n::t('hx.engine', ['e' => $rxInfo['receiver_engine']]) : null,
+        trim(($rxInfo['device_vendor'] ?? '') . ' ' . ($rxInfo['device_product'] ?? '')) ?: null,
+        isset($rxInfo['device_serial']) ? 'S/N ' . $rxInfo['device_serial'] : null, $rxInfo['device_setting'] ?? null,
+    ]))) ?></p>
+  <?php endif; ?>
+  <p class="muted small"><?= $t('admin.rx_help') ?></p>
+  <?php if ($rxTest !== null): ?>
+    <p class="notice <?= $rxTest === '' ? 'ok' : 'err' ?>"><?= $rxTest === '' ? $t('admin.rx_ok') : Web::e($rxTest) ?></p>
+  <?php elseif (is_array($rxSnap) && ($rxSnap['error'] ?? null) !== null && $rxCfg['url'] !== ''): ?>
+    <p class="notice err"><?= Web::e((string) $rxSnap['error']) ?></p>
+  <?php endif; ?>
+  <form method="post"><?= $form('receiver') ?>
+    <div class="row">
+      <div class="field"><label for="rx_url"><?= $t('admin.rx_url') ?></label>
+        <input id="rx_url" name="rx_url" type="url" maxlength="200" value="<?= Web::e($rxCfg['url']) ?>" placeholder="http://192.168.1.20:8100">
+        <span class="help"><?= $t('admin.rx_url_help') ?></span></div>
+      <div class="field"><label for="rx_key"><?= $t('admin.rx_key') ?></label>
+        <input id="rx_key" name="rx_key" type="password" maxlength="200" autocomplete="off" placeholder="<?= $rxCfg['key'] !== '' ? $t('admin.alert_secret_set') : '' ?>">
+        <?php if ($rxCfg['key'] !== ''): ?><label class="check small"><input type="checkbox" name="rx_key_clear"> <?= $t('admin.alert_clear') ?></label><?php endif; ?>
+        <span class="help"><?= $t('admin.rx_key_help') ?></span></div>
+      <div class="field"><label for="rx_station"><?= $t('admin.rx_station') ?></label>
+        <input id="rx_station" name="rx_station" type="number" min="0" max="99" value="<?= (int) $rxCfg['station'] ?>">
+        <span class="help"><?= $t('admin.rx_station_help') ?></span></div>
+    </div>
+    <p><button class="btn" type="submit"><?= $t('admin.rx_save') ?></button></p>
   </form>
 </section>
 
@@ -775,6 +838,17 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <?php endforeach; ?></tbody>
   </table></div>
   <?php endif; ?>
+  <?php $outbox = Outbox::pending(); if ($outbox !== []): ?>
+  <h3><?= $t('admin.outbox') ?></h3>
+  <p class="muted small"><?= $t('admin.outbox_help') ?></p>
+  <div class="table-scroll"><table class="table notify-log">
+    <tbody><?php foreach ($outbox as $o): ?>
+      <tr><td class="nowrap"><?= Web::e((string) $o['channel']) ?></td><td><?= Web::e((string) $o['title']) ?></td>
+        <td class="small"><?= $t('admin.outbox_next', ['t' => (new DateTimeImmutable('@' . (int) $o['next_ts']))->setTimezone(Settings::timezone())->format('H:i'), 'n' => (int) $o['attempts']]) ?>
+          <span class="err-text"><?= Web::e((string) $o['last_error']) ?></span></td></tr>
+    <?php endforeach; ?></tbody>
+  </table></div>
+  <?php endif; ?>
 </section>
 
 <section class="card">
@@ -856,7 +930,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <h3 class="sub"><?= $t('admin.ports') ?></h3>
   <?php $ps = PortNames::status(); ?>
   <p class="muted small"><?= $t('admin.ports_help') ?> <a href="<?= Web::e(PortNames::INFO) ?>" target="_blank" rel="noopener">unlocode.unece.org</a></p>
-  <p class="small"><?= $ps['count'] > 0 ? $t('admin.ports_state', ['n' => number_format($ps['count'], 0, ',', "\u{202F}"), 'a' => $ago($ps['ts'] ?: null)]) : $t('admin.ports_none') ?></p>
+  <p class="small"><?= $ps['count'] > 0 ? $t('admin.ports_state', ['n' => I18n::num($ps['count'], 0), 'a' => $ago($ps['ts'] ?: null)]) : $t('admin.ports_none') ?></p>
   <form method="post" class="inline-form"><?= $form('ports_import') ?>
     <button class="btn secondary" type="submit"><?= $t($ps['count'] > 0 ? 'admin.ports_update' : 'admin.ports_import') ?></button></form>
   <?php if ($ps['count'] > 0): ?>
@@ -898,7 +972,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <table class="table photo-table"><tbody>
       <?php foreach ($photos as $ph): ?>
         <tr><td><img src="photo.php?mmsi=<?= (int) $ph['mmsi'] ?>&amp;v=<?= (int) $ph['uploaded_at'] ?>" alt="" width="72" height="48" loading="lazy"></td>
-          <td><b><?= Web::e($ph['name'] ?: 'MMSI ' . $ph['mmsi']) ?></b><span class="type"><?= (int) $ph['mmsi'] ?> · <?= (int) $ph['width'] ?>×<?= (int) $ph['height'] ?> · <?= number_format((int) $ph['bytes'] / 1024, 0, ',', ' ') ?> Ko<?= $ph['credit'] ? ' · ' . Web::e($ph['credit']) : '' ?></span></td>
+          <td><b><?= Web::e($ph['name'] ?: 'MMSI ' . $ph['mmsi']) ?></b><span class="type"><?= (int) $ph['mmsi'] ?> · <?= (int) $ph['width'] ?>×<?= (int) $ph['height'] ?> · <?= $t('unit.kb', ['n' => I18n::num(max(1, (int) round((int) $ph['bytes'] / 1024)), 0)]) ?><?= $ph['credit'] ? ' · ' . Web::e($ph['credit']) : '' ?></span></td>
           <td class="r"><form method="post" class="confirm" data-confirm="<?= $t('admin.photo_delete_confirm') ?>"><?= $form('photo_delete') ?><input type="hidden" name="photo_mmsi" value="<?= (int) $ph['mmsi'] ?>">
             <button class="btn danger" type="submit"><?= $t('admin.delete') ?></button></form></td></tr>
       <?php endforeach; ?>
@@ -936,7 +1010,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <p class="small">
     <?php if ($dActive): ?><span class="dot good"></span><?= $t('admin.debug_on', ['t' => $fmtTs($dc['until']), 'm' => $dc['mmsi'] === [] ? I18n::t('admin.debug_all') : implode(', ', $dc['mmsi'])]) ?>
     <?php else: ?><?= $t('admin.debug_off') ?><?php endif; ?>
-    · <?= $t('admin.debug_count', ['n' => number_format($dCount, 0, ',', "\u{202F}")]) ?>
+    · <?= $t('admin.debug_count', ['n' => I18n::num($dCount, 0)]) ?>
   </p>
   <?php if ($dActive && $dc['logfile'] !== ''): ?>
     <p class="small muted"><?= $t('admin.debuglog_current', ['f' => $dc['logfile']]) ?></p>
@@ -986,7 +1060,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <table class="table debuglog-table"><tbody>
       <?php foreach ($dLogs as $f): ?>
         <tr><td><code><?= Web::e($f['name']) ?></code></td>
-          <td class="r"><?= $t('unit.kb', ['n' => number_format(max(1, (int) round($f['size'] / 1024)), 0, ',', "\u{202F}")]) ?></td>
+          <td class="r"><?= $t('unit.kb', ['n' => I18n::num(max(1, (int) round($f['size'] / 1024)), 0)]) ?></td>
           <td class="r"><a class="btn secondary" href="admin.php?debug_log=<?= urlencode($f['name']) ?>"><?= $t('admin.debuglog_download') ?></a></td>
           <td class="r"><form method="post" action="admin.php#debug" class="confirm" data-confirm="<?= $t('admin.debuglog_delete_confirm') ?>"><?= $form('debug_log_delete') ?>
             <input type="hidden" name="file" value="<?= Web::e($f['name']) ?>">
@@ -1041,23 +1115,23 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <table class="table tx-table"><tbody>
       <?php foreach (Insights::TX_KINDS as $kind): $k = $tx['kinds'][$kind]; if ($k['n'] === 0) { continue; } ?>
         <tr><td><?= $t('admin.tx_' . $kind) ?><?php if (in_array($kind, ['base', 'aton'], true)): ?> <span class="type"><?= $t('admin.tx_not_counted') ?></span><?php endif; ?></td>
-          <td class="r"><?= number_format($k['n'], 0, ',', ' ') ?></td></tr>
+          <td class="r"><?= I18n::num($k['n'], 0) ?></td></tr>
       <?php endforeach; ?>
-      <tr class="tx-total"><td><?= $t('admin.tx_page') ?></td><td class="r"><?= number_format($tx['vessels'], 0, ',', ' ') ?></td></tr>
-      <tr class="tx-total"><td><?= $t('admin.tx_all') ?></td><td class="r"><?= number_format($tx['vessels'] + $tx['infra'], 0, ',', ' ') ?></td></tr>
+      <tr class="tx-total"><td><?= $t('admin.tx_page') ?></td><td class="r"><?= I18n::num($tx['vessels'], 0) ?></td></tr>
+      <tr class="tx-total"><td><?= $t('admin.tx_all') ?></td><td class="r"><?= I18n::num($tx['vessels'] + $tx['infra'], 0) ?></td></tr>
     </tbody></table>
     <?php if ($tx['aids'] !== []): ?>
       <h3 class="sub"><?= $t('admin.tx_aids') ?></h3>
-      <div class="chips"><?php foreach ($tx['aids'] as $g => $n): ?><span class="chip"><?= $t('aid.' . $g) ?> <span class="n"><?= number_format($n, 0, ',', ' ') ?></span></span><?php endforeach; ?></div>
+      <div class="chips"><?php foreach ($tx['aids'] as $g => $n): ?><span class="chip"><?= $t('aid.' . $g) ?> <span class="n"><?= I18n::num($n, 0) ?></span></span><?php endforeach; ?></div>
       <?php if (isset($tx['aids']['unspecified'])): ?><p class="muted small"><?= $t('admin.tx_aids_help') ?></p><?php endif; ?>
     <?php endif; ?>
     <?php foreach (Insights::TX_KINDS as $kind): $k = $tx['kinds'][$kind]; if ($k['n'] === 0 || $kind === 'class_a' || $kind === 'class_b') { continue; } ?>
-      <details class="tx-list"><summary><?= $t('admin.tx_' . $kind) ?> (<?= number_format($k['n'], 0, ',', ' ') ?>)</summary>
+      <details class="tx-list"><summary><?= $t('admin.tx_' . $kind) ?> (<?= I18n::num($k['n'], 0) ?>)</summary>
         <table class="table"><tbody>
           <?php foreach ($k['rows'] as $row): ?>
             <tr><td><?= ($row['name'] ?? '') !== '' ? Web::e((string) $row['name']) : '<span class="muted">–</span>' ?><?php if ($row['aid'] !== null): ?> <span class="type"><?= $t('aid.' . $row['aid']) ?></span><?php endif; ?>
                 <span class="type">MMSI <?= (int) $row['mmsi'] ?><?= $row['country'] ? ' · ' . Web::e((string) $row['country']) : '' ?></span></td>
-              <td class="r"><?= $row['dist'] !== null ? Web::e(number_format((float) $row['dist'], 1, ',', ' ')) . ' NM' : '–' ?></td>
+              <td class="r"><?= $row['dist'] !== null ? Web::e(I18n::num((float) $row['dist'], 1)) . ' NM' : '–' ?></td>
               <td class="r"><?= Web::e($ago((int) $row['last_seen'])) ?></td></tr>
           <?php endforeach; ?>
         </tbody></table>

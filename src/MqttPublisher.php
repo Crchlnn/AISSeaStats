@@ -287,6 +287,16 @@ final class MqttPublisher
             'last_message_age' => ['sensor', 'mdi:timer-sand', 's', ['device_class' => 'duration', 'state_class' => 'measurement']],
             'reception' => ['binary_sensor', null, null, ['device_class' => 'connectivity', 'payload_on' => 'ON', 'payload_off' => 'OFF']],
         ];
+        // 1.3.0: the receiver's own health, when the admin gave AIS-catcher's web address.
+        if (Receiver::config()['url'] !== '') {
+            $sensors += [
+                'receiver_status' => ['sensor', 'mdi:access-point-check', null, ['device_class' => 'enum', 'options' => ['ok', 'degraded', 'down']]],
+                'noise_floor' => ['sensor', 'mdi:waveform', 'dB', ['state_class' => 'measurement']],
+                'clipping' => ['sensor', 'mdi:sine-wave', '%', ['state_class' => 'measurement']],
+                'freq_offset' => ['sensor', 'mdi:tune-vertical', 'ppm', ['state_class' => 'measurement']],
+                'msgs_minute' => ['sensor', 'mdi:message-fast-outline', null, ['state_class' => 'measurement']],
+            ];
+        }
         $out = [];
         foreach ($sensors as $key => [$comp, $icon, $unit, $extra]) {
             $cfg = [

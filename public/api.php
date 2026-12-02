@@ -12,6 +12,7 @@ use AISSeaStats\Db;
 use AISSeaStats\Destinations;
 use AISSeaStats\Enrich;
 use AISSeaStats\Insights;
+use AISSeaStats\Receiver;
 use AISSeaStats\Settings;
 use AISSeaStats\Stats;
 use AISSeaStats\Web;
@@ -99,12 +100,136 @@ try {
             Web::json(($_GET['mode'] ?? '') === 'ports' ? Insights::ports($sinceTs, $top) : Insights::destinations($sinceTs, $top), 200, 120);
         case 'search':
             Web::json(search((string) ($_GET['s'] ?? '')), 200, 10);
+        case 'health':
+            Web::json(health($sinceTs, $now), 200, 30);
+        case 'passages':
+            Web::json(passages($sinceTs, $_GET), 200, 30);
+        case 'passage':
+            Web::json(passage((int) ($_GET['id'] ?? 0)), 200, 60);
         default:
             Web::json(['error' => 'unknown endpoint'], 404);
     }
 } catch (Throwable $e) {
     error_log('[aisseastats] api ' . $q . ': ' . $e->getMessage());
     Web::json(['error' => 'internal error'], 500);
+}
+
+/**
+ * Station health tab (1.3.0): messages per hour by channel and signal level over the period, and what AIS-catcher
+ * reports of its receiver when the admin gave its web address. Nothing private: no device serial, no settings,
+ * no GPS position.
+ * @return array<string, mixed>
+ */
+function health(int $sinceTs, int $now): array
+{
+    $hours = array_map(static fn (array $r): array => [
+        'h' => (int) $r['hour_ts'], 'msgs' => (int) $r['msgs'], 'a' => (int) $r['msgs_a'], 'b' => (int) $r['msgs_b'],
+        'sig' => (int) $r['sig_n'] > 0 ? round((float) $r['sig_sum'] / (int) $r['sig_n'], 1) : null,
+    ], Db::all('SELECT hour_ts, msgs, msgs_a, msgs_b, sig_sum, sig_n FROM stats_hourly WHERE hour_ts >= ? ORDER BY hour_ts', [$sinceTs]));
+    $info = Settings::get('receiver_info');
+    $info = is_array($info) ? $info : [];
+    $rx = null;
+    if (Receiver::config()['url'] !== '') {
+        $h = Settings::get('receiver_health');
+        $h = is_array($h) ? $h : [];
+        $rx = [
+            'ts' => $h['ts'] ?? null, 'stale' => (int) ($h['ts'] ?? 0) < $now - 300, 'error' => ($h['error'] ?? null) !== null,
+            'status' => $h['status'] ?? null, 'checks' => $h['checks'] ?? [], 'msgs' => $h['msgs'] ?? null,
+            'ch_a' => $h['ch_a'] ?? null, 'ch_b' => $h['ch_b'] ?? null, 'noise' => $h['noise'] ?? null, 'noise_unit' => $h['noise_unit'] ?? '',
+            'noise_delta' => $h['noise_delta'] ?? null, 'clip' => $h['clip'] ?? null, 'ppm' => $h['ppm'] ?? null,
+            'receivers' => $h['receivers'] ?? [], 'uptime_s' => $h['uptime_s'] ?? null,
+            'gps' => is_array($h['gps'] ?? null) ? array_intersect_key($h['gps'], ['status' => 1, 'fix' => 1, 'sats' => 1, 'jamming' => 1]) : null,
+            'hourly' => Receiver::hourly(max($sinceTs, $now - Receiver::KEEP_DAYS * 86400)),
+        ];
+    }
+    return [
+        'hours' => $hours,
+        'software' => ['version' => $info['receiver_description'] ?? null, 'engine' => $info['receiver_engine'] ?? null,
+            'device' => $info['device_product'] ?? null, 'seen' => $info['seen'] ?? null],
+        'receiver' => $rx,
+        'roaming' => (bool) Settings::get('station_roaming'),
+    ];
+}
+
+/**
+ * Passage explorer (1.3.0): passages of the period, filtered by type, flag, zone (entry or exit) and length,
+ * newest, longest or furthest first.
+ * @param array<string, mixed> $q
+ * @return array<string, mixed>
+ */
+function passages(int $sinceTs, array $q): array
+{
+    $where = ['p.start_ts >= ?', 'p.closed = 1'];
+    $args = [$sinceTs];
+    $type = (string) ($q['type'] ?? '');
+    if (isset(TYPE_CATS[$type])) {
+        $where[] = str_replace('shiptype', 'v.shiptype', TYPE_CATS[$type]);
+    }
+    $flag = strtoupper((string) ($q['flag'] ?? ''));
+    if (preg_match('/^[A-Z]{2}$/', $flag)) {
+        $where[] = 'v.country = ?';
+        $args[] = $flag;
+    }
+    $zone = mb_substr(trim((string) ($q['zone'] ?? '')), 0, 64);
+    if ($zone !== '') {
+        $where[] = '(p.entry_zone = ? OR p.exit_zone = ?)';
+        $args[] = $zone;
+        $args[] = $zone;
+    }
+    $minMin = max(0, min(10080, (int) ($q['min'] ?? 0)));
+    if ($minMin > 0) {
+        $where[] = 'p.end_ts - p.start_ts >= ?';
+        $args[] = $minMin * 60;
+    }
+    $mmsi = (int) ($q['mmsi'] ?? 0);
+    if ($mmsi > 0) {
+        $where[] = 'p.mmsi = ?';
+        $args[] = $mmsi;
+    }
+    $order = match ((string) ($q['sort'] ?? '')) {
+        'longest' => '(p.end_ts - p.start_ts) DESC',
+        'furthest' => 'p.max_dist_nm IS NULL, p.max_dist_nm DESC',
+        default => 'p.start_ts DESC',
+    };
+    $limit = 50;
+    $page = max(0, min(200, (int) ($q['page'] ?? 0)));
+    $sqlWhere = implode(' AND ', $where);
+    $total = (int) Db::value("SELECT COUNT(*) FROM passage p LEFT JOIN vessel v ON v.mmsi = p.mmsi WHERE {$sqlWhere}", $args);
+    $rows = Db::all("SELECT p.id, p.mmsi, v.name, v.shiptype, v.vclass, v.country, v.length_m, p.start_ts, p.end_ts,
+            p.entry_zone, p.exit_zone, p.max_dist_nm, p.moved_nm, p.msgs
+        FROM passage p LEFT JOIN vessel v ON v.mmsi = p.mmsi WHERE {$sqlWhere} ORDER BY {$order}, p.id DESC
+        LIMIT {$limit} OFFSET " . ($page * $limit), $args);
+    return [
+        'total' => $total, 'page' => $page, 'limit' => $limit, 'rows' => $rows,
+        // Zones as the passages name them: the admin's named zones, otherwise the direction they came from or left to.
+        'zones' => array_column(Db::all('SELECT z FROM (SELECT entry_zone AS z FROM passage WHERE start_ts >= ? AND closed = 1
+            UNION SELECT exit_zone FROM passage WHERE start_ts >= ? AND closed = 1) u WHERE z IS NOT NULL ORDER BY z', [$sinceTs, $sinceTs]), 'z'),
+        'flags' => array_column(Db::all("SELECT v.country, COUNT(*) n FROM passage p JOIN vessel v ON v.mmsi = p.mmsi
+            WHERE p.start_ts >= ? AND p.closed = 1 AND v.country IS NOT NULL GROUP BY v.country ORDER BY n DESC LIMIT 60", [$sinceTs]), 'country'),
+    ];
+}
+
+/**
+ * One passage with its track (positions kept for the retention period; about 400 points at most).
+ * @return array<string, mixed>
+ */
+function passage(int $id): array
+{
+    $p = Db::one('SELECT p.id, p.mmsi, v.name, v.shiptype, v.vclass, v.country, p.start_ts, p.end_ts, p.entry_zone, p.exit_zone,
+            p.max_dist_nm, p.moved_nm, p.msgs, p.closed FROM passage p LEFT JOIN vessel v ON v.mmsi = p.mmsi WHERE p.id = ?', [$id]);
+    if ($p === null) {
+        Web::json(['error' => 'not found'], 404);
+    }
+    $track = [];
+    foreach (Db::all('SELECT lat, lon, minute FROM (
+                SELECT lat, lon, minute, ROW_NUMBER() OVER (ORDER BY minute) AS rn, COUNT(*) OVER () AS total
+                FROM position WHERE mmsi = ? AND minute BETWEEN ? AND ?
+            ) x WHERE (rn - 1) MOD CEIL(total / 400) = 0 OR rn = total ORDER BY minute',
+        [(int) $p['mmsi'], intdiv((int) $p['start_ts'], 60), intdiv((int) $p['end_ts'], 60)]) as $r) {
+        $track[] = [(float) $r['lat'], (float) $r['lon'], (int) $r['minute'] * 60];
+    }
+    $p['track'] = $track;
+    return $p;
 }
 
 /** @return array<string, mixed> */
