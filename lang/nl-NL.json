@@ -35,7 +35,7 @@
   "kpi.msgs_today": "Berichten",
   "kpi.messages": "vandaag ontvangen",
   "kpi.range": "Max. afstand van vandaag",
-  "kpi.record": "opnemen {d}",
+  "kpi.record": "record {d}",
   "counts.title": "Schepen gezien",
   "counts.vessels": "Vaartuigen",
   "counts.vessels_n": "{n} schepen",

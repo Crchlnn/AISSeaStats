@@ -494,7 +494,7 @@
   "mqtt.s.msgs_today": "Mensajes de hoy",
   "mqtt.s.msgs_hour": "Mensajes de última hora",
   "mqtt.s.range_today": "Rango hoy",
-  "mqtt.s.range_record": "Registro de rango",
+  "mqtt.s.range_record": "Rango récord",
   "mqtt.s.last_message_age": "último mensaje",
   "mqtt.s.reception": "Recepción",
   "mqtt.test_title": "Prueba AISSeaStats MQTT",
