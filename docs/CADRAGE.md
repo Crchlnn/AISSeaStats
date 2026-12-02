@@ -175,6 +175,7 @@ Prérequis : OS 64 bits (l'image officielle MariaDB n'existe pas en armv7).
 
 - `ingest.php` : POST uniquement, jeton comparé à temps constant, taille de lot plafonnée, JSON validé, requêtes préparées.
 - Interface en lecture seule ; administration protégée par mot de passe haché, CSRF, cookies `HttpOnly` + `SameSite=Strict`.
+- Le stockage facultatif des préférences (thème, langue, affichage) est demandé à la première interaction ; le choix de consentement est mémorisé par cookie et peut être révoqué en effaçant les données du navigateur. Le cookie de session admin reste nécessaire et indépendant.
 - CSP stricte, bibliothèques JS embarquées ; seules exceptions : tuiles de carte (OpenStreetMap, URL configurable) et Wikimedia (désactivable).
 
 ## 12. Planning

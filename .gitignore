@@ -5,3 +5,4 @@
 /node_modules/
 var/
 docker-compose.override.yml
+.vscode/settings.json

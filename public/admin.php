@@ -61,7 +61,7 @@ if ($action === 'login') {
         $_SESSION['admin'] = true;
         $_SESSION['admin_hash'] = substr((string) Settings::get('admin_hash'), -16);
         $_SESSION['seen'] = time();
-        header('Location: admin.php');
+        header('Location: admin.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : ''));
         exit;
     } else {
         LoginGuard::failed($ip, time());
@@ -72,7 +72,7 @@ if ($action === 'logout') {
     Web::checkCsrf();
     $_SESSION = [];
     session_destroy();
-    header('Location: index.php');
+    header('Location: index.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : ''));
     exit;
 }
 
@@ -639,7 +639,7 @@ $rxInfo = Settings::get('receiver_info');
       <?php foreach ((array) $as['results'] as $ch => $err): if ($err !== null): ?> · <span class="err-text"><?= $t('admin.alert_ch_' . $ch) ?> : <?= Web::e($err) ?></span><?php endif; endforeach; ?>
     <?php endif; ?>
   </p>
-  <form method="post" action="admin.php#alerts" autocomplete="off"><?= $form('alerts') ?>
+  <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#alerts" autocomplete="off"><?= $form('alerts') ?>
     <label class="check"><input type="checkbox" name="alert_enabled"<?= $ac['enabled'] ? ' checked' : '' ?>> <?= $t('admin.alert_enabled') ?></label>
     <div class="row">
       <div class="field"><label for="alert_after_min"><?= $t('admin.alert_after') ?></label>
@@ -730,7 +730,7 @@ $rxInfo = Settings::get('receiver_info');
     <?php else: ?><span class="dot warning"></span><?= $t('admin.mqtt_state_wait') ?>
     <?php endif; ?>
   </p>
-  <form method="post" action="admin.php#mqtt" autocomplete="off"><?= $form('mqtt') ?>
+  <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#mqtt" autocomplete="off"><?= $form('mqtt') ?>
     <label class="check"><input type="checkbox" name="mqtt_enabled"<?= $mc['enabled'] ? ' checked' : '' ?>> <?= $t('admin.mqtt_enabled') ?></label>
     <div class="row">
       <div class="field"><label for="mqtt_host"><?= $t('admin.mqtt_host') ?></label>
@@ -774,7 +774,7 @@ $rxInfo = Settings::get('receiver_info');
       <p class="notice <?= $err === null ? 'ok' : 'err' ?>"><b><?= $t('admin.alert_ch_' . $ch) ?></b> : <?= $err === null ? $t('admin.alert_test_ok') : Web::e($err) ?></p>
     <?php endforeach; ?>
   <?php endif; ?>
-  <form method="post" action="admin.php#notify" autocomplete="off"><?= $form('notify') ?>
+  <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#notify" autocomplete="off"><?= $form('notify') ?>
     <fieldset class="alert-ch"><legend><?= $t('admin.notify_vessels') ?></legend>
       <label class="check"><input type="checkbox" name="notify_vessel"<?= $nc['vessel_enabled'] ? ' checked' : '' ?>> <?= $t('admin.notify_vessel_enabled') ?></label>
       <p class="help"><?= $t('admin.notify_triggers_help') ?></p>
@@ -833,7 +833,7 @@ $rxInfo = Settings::get('receiver_info');
     <thead><tr><th><?= $t('admin.notify_when') ?></th><th><?= $t('admin.notify_what') ?></th><th><?= $t('admin.notify_result') ?></th></tr></thead>
     <tbody><?php foreach ($nlog as $row): $res = (string) $row['results']; ?>
       <tr><td class="nowrap"><?= Web::e((new DateTimeImmutable('@' . (int) $row['ts']))->setTimezone(Settings::timezone())->format('d/m H:i')) ?></td>
-        <td><?php if ((int) $row['mmsi'] > 0): ?><a href="./?mmsi=<?= (int) $row['mmsi'] ?>"><?= Web::e((string) $row['title']) ?></a><?php else: ?><?= Web::e((string) $row['title']) ?><?php endif; ?></td>
+        <td><?php if ((int) $row['mmsi'] > 0): ?><a href="./?mmsi=<?= (int) $row['mmsi'] ?><?= isset($_GET['lang']) ? '&amp;lang=' . rawurlencode((string) $_GET['lang']) : '' ?>"><?= Web::e((string) $row['title']) ?></a><?php else: ?><?= Web::e((string) $row['title']) ?><?php endif; ?></td>
         <td class="small"><?php if (in_array($res, ['ok', 'quiet', 'capped', 'none'], true)): ?><?= $t('admin.notify_res_' . $res) ?><?php else: ?><span class="err-text"><?= Web::e($res) ?></span><?php endif; ?></td></tr>
     <?php endforeach; ?></tbody>
   </table></div>
@@ -1016,7 +1016,7 @@ $rxInfo = Settings::get('receiver_info');
     <p class="small muted"><?= $t('admin.debuglog_current', ['f' => $dc['logfile']]) ?></p>
   <?php endif; ?>
   <?php if (!$dActive): ?>
-  <form method="post" action="admin.php#debug"><?= $form('debug_start') ?>
+  <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#debug"><?= $form('debug_start') ?>
     <div class="row">
       <div class="field"><label for="debug_mmsi"><?= $t('admin.debug_mmsi') ?></label>
         <input id="debug_mmsi" name="debug_mmsi" maxlength="300" placeholder="226007350, 244150672">
@@ -1027,7 +1027,7 @@ $rxInfo = Settings::get('receiver_info');
     <p><button class="btn" type="submit"><?= $t('admin.debug_start') ?></button></p>
   </form>
   <?php else: ?>
-  <form method="post" action="admin.php#debug"><?= $form('debug_stop') ?><p><button class="btn secondary" type="submit"><?= $t('admin.debug_stop') ?></button></p></form>
+  <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#debug"><?= $form('debug_stop') ?><p><button class="btn secondary" type="submit"><?= $t('admin.debug_stop') ?></button></p></form>
   <?php endif; ?>
 
   <?php if ($dSummary !== []): ?>
@@ -1049,7 +1049,7 @@ $rxInfo = Settings::get('receiver_info');
       <?php endforeach; ?>
     </div>
     <p><a class="btn secondary" href="admin.php?debug_export=1"><?= $t('admin.debug_export') ?></a></p>
-    <form method="post" action="admin.php#debug"><?= $form('debug_clear') ?><p><button class="btn danger" type="submit"><?= $t('admin.debug_clear') ?></button></p></form>
+    <form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#debug"><?= $form('debug_clear') ?><p><button class="btn danger" type="submit"><?= $t('admin.debug_clear') ?></button></p></form>
   <?php endif; ?>
 
   <h3 class="sub"><?= $t('admin.debuglog_title') ?></h3>
@@ -1062,7 +1062,7 @@ $rxInfo = Settings::get('receiver_info');
         <tr><td><code><?= Web::e($f['name']) ?></code></td>
           <td class="r"><?= $t('unit.kb', ['n' => I18n::num(max(1, (int) round($f['size'] / 1024)), 0)]) ?></td>
           <td class="r"><a class="btn secondary" href="admin.php?debug_log=<?= urlencode($f['name']) ?>"><?= $t('admin.debuglog_download') ?></a></td>
-          <td class="r"><form method="post" action="admin.php#debug" class="confirm" data-confirm="<?= $t('admin.debuglog_delete_confirm') ?>"><?= $form('debug_log_delete') ?>
+          <td class="r"><form method="post" action="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>#debug" class="confirm" data-confirm="<?= $t('admin.debuglog_delete_confirm') ?>"><?= $form('debug_log_delete') ?>
             <input type="hidden" name="file" value="<?= Web::e($f['name']) ?>">
             <button class="btn danger" type="submit"><?= $t('admin.delete') ?></button></form></td></tr>
       <?php endforeach; ?>

@@ -1,9 +1,10 @@
-// Apply the saved theme before first paint (no flash). Runs in <head>.
+// Apply the saved theme before first paint (no flash).
 (function () {
   try {
-    var t = localStorage.getItem('aisseastats-theme');
-    if (t === 'light' || t === 'dark') {
-      document.documentElement.setAttribute('data-theme', t);
+    if (!window.PreferenceConsent || !window.PreferenceConsent.allowed()) { return; }
+    var savedTheme = localStorage.getItem('aisseastats-theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      document.documentElement.setAttribute('data-theme', savedTheme);
     }
   } catch (e) { /* storage unavailable */ }
 })();

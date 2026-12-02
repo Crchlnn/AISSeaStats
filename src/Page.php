@@ -12,7 +12,10 @@ final class Page
         // (PHP images ship with output_buffering = 0) and every form fails its CSRF check.
         // Web::session();
         // Web::headers();
-        $languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : (string) ($_COOKIE['aisseastats-language'] ?? '');
+        $hasPreferenceConsent = ($_COOKIE['aisseastats-preferences-consent'] ?? '') === 'allow';
+        $savedLanguage = $hasPreferenceConsent ? (string) ($_COOKIE['aisseastats-language'] ?? '') : '';
+        $languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : $savedLanguage;
+        $languageQuery = isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '';
         if ($languageOverride === 'auto') {
             I18n::setLang(I18n::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
         } elseif (I18n::isLang($languageOverride)) {
@@ -45,14 +48,19 @@ final class Page
             . '<header class="topbar"><div class="brand"><img src="' . Web::asset('assets/icon.svg') . '" alt="" width="28" height="28">'
             . '<div><h1>' . Web::e($title) . '</h1><p class="muted">AISSeaStats</p></div></div>'
             . '<div class="top-actions"><div class="language-picker"><button class="icon-btn" id="language-toggle" type="button" aria-haspopup="menu" aria-expanded="false" title="' . Web::e(I18n::t('setup.lang')) . '"><span id="language-flag" aria-hidden="true"></span></button><div id="language-menu" class="language-menu" role="menu" hidden></div></div>'
-            . '<a class="btn secondary" href="index.php">' . Web::e(I18n::t('nav.stats')) . '</a></div></header>'
+            . '<a class="btn secondary" href="index.php' . Web::e($languageQuery) . '">' . Web::e(I18n::t('nav.stats')) . '</a></div></header>'
             . '<main class="form-page">';
     }
 
     /** @param array<int, string> $scripts */
     public static function close(array $scripts = []): void
     {
-        echo '</main><script src="' . Web::asset('assets/language.js') . '"></script>';
+        $withdrawUrl = '?browser-storage=false' . (isset($_GET['lang']) ? '&amp;lang=' . rawurlencode((string) $_GET['lang']) : '');
+        echo '</main><footer class="footer muted small"><span>AISSeaStats ' . Web::e(VERSION) . ' · GPLv3</span>'
+            . '<span>' . Web::e(I18n::t('footer.data')) . '</span>'
+            . '<a href="https://github.com/Crchlnn/AISSeaStats" rel="noopener">GitHub</a>'
+            . '<a id="browser-storage-consent-link" href="' . $withdrawUrl . '">' . Web::e(I18n::t('consent.withdraw')) . '</a></footer>'
+            . '<script src="' . Web::asset('assets/preference-consent.js') . '"></script><script src="' . Web::asset('assets/language.js') . '"></script>';
         foreach ($scripts as $s) {
             echo '<script src="' . Web::asset($s) . '"></script>';
         }

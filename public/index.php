@@ -19,7 +19,9 @@ try {
 $isAdmin = Web::hasSessionCookie() && Web::isAdmin();
 Web::headers();
 
-$languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : (string) ($_COOKIE['aisseastats-language'] ?? '');
+$hasPreferenceConsent = ($_COOKIE['aisseastats-preferences-consent'] ?? '') === 'allow';
+$savedLanguage = $hasPreferenceConsent ? (string) ($_COOKIE['aisseastats-language'] ?? '') : '';
+$languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : $savedLanguage;
 if ($languageOverride === 'auto') {
     I18n::setLang(I18n::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
 } elseif (I18n::isLang($languageOverride)) {
@@ -89,7 +91,7 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
     </button>
     <?php if (!Web::publicPort()): ?>
-    <a class="icon-btn" href="admin.php" aria-label="<?= $t('nav.admin') ?>" title="<?= $t('nav.admin') ?>">
+    <a class="icon-btn" href="admin.php<?= isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '' ?>" aria-label="<?= $t('nav.admin') ?>" title="<?= $t('nav.admin') ?>">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
     </a>
     <?php endif; ?>
@@ -346,6 +348,7 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
   <span>AISSeaStats <?= Web::e(VERSION) ?> · GPLv3</span>
   <span><?= $t('footer.data') ?></span>
   <a href="https://github.com/Crchlnn/AISSeaStats" rel="noopener">GitHub</a>
+  <a id="browser-storage-consent-link" href="?browser-storage=false<?= isset($_GET['lang']) ? '&amp;lang=' . rawurlencode((string) $_GET['lang']) : '' ?>"><?= $t('consent.withdraw') ?></a>
 </footer>
 
 <dialog id="list-dialog" class="vessel-dialog" aria-labelledby="ld-title">
@@ -359,6 +362,7 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
 <script src="<?= Web::asset('assets/vendor/chartjs/chart.umd.min.js') ?>"></script>
 <script src="<?= Web::asset('assets/vendor/leaflet/leaflet.js') ?>"></script>
 <script src="<?= Web::asset('assets/vendor/leaflet-heat/leaflet-heat.js') ?>"></script>
+<script src="<?= Web::asset('assets/preference-consent.js') ?>"></script>
 <script src="<?= Web::asset('assets/language.js') ?>"></script>
 <script src="<?= Web::asset('assets/app.js') ?>"></script>
 </body>
