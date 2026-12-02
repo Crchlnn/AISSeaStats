@@ -25,7 +25,7 @@ try {
         exit('The database is still being initialised. Reload this page in a few seconds.');
     }
     if (Settings::get('setup_done')) {
-        header('Location: index.php');
+      header('Location: index.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : ''));
         exit;
     }
 } catch (Throwable $e) {
@@ -75,7 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $errors[] = I18n::t('setup.err.password_match');
     }
     if ($errors === [] && !SetupCode::claim()) {
-        header('Location: index.php'); // another form completed the setup at the same moment
+      header('Location: index.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '')); // another form completed the setup at the same moment
         exit;
     }
     if ($errors === []) {
@@ -108,8 +108,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             . '<p class="notice">' . $t('setup.done.token_once') . '</p>'
             . (mb_strlen($pass) < 8 ? '<p class="notice warn">' . $t('admin.password_short') . '</p>' : '')
             . Page::aiscatcherHelp($token)
-            . '<p><a class="btn" href="index.php">' . $t('setup.done.go') . '</a> '
-            . '<a class="btn secondary" href="admin.php">' . $t('nav.admin') . '</a></p></section>';
+            . '<p><a class="btn" href="index.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '') . '">' . $t('setup.done.go') . '</a> '
+            . '<a class="btn secondary" href="admin.php' . (isset($_GET['lang']) ? '?lang=' . rawurlencode((string) $_GET['lang']) : '') . '">' . $t('nav.admin') . '</a></p></section>';
         Page::close();
         exit;
     }
@@ -176,7 +176,7 @@ Page::open(I18n::t('setup.title'));
         <label for="lang"><?= $t('setup.lang') ?></label>
         <select id="lang" name="lang">
           <option value="auto"<?= $values['lang'] === 'auto' ? ' selected' : '' ?>><?= $t('setup.lang_auto') ?></option>
-          <?php foreach (I18n::languages() as $code => $name): ?>
+          <?php foreach (Page::languages() as $code => $name): ?>
           <option value="<?= Web::e($code) ?>"<?= $values['lang'] === $code ? ' selected' : '' ?>><?= Web::e($name) ?></option>
           <?php endforeach; ?>
         </select>

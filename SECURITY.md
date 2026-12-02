@@ -17,6 +17,8 @@ You should get an answer within a week.
   with `password_hash()`. Alert secrets (Telegram token, SMTP password…) are never sent back to the browser.
 - Admin login: failed attempts are limited per address and in total (refused for 15 minutes past the limit);
   admin sessions end after 8 hours without activity. `bin/reset-admin.php` sets a new password and lifts a lockout.
+- Optional browser preferences (theme, language, statistics period, folded sections) are saved only after the visitor allows storage. The consent choice is remembered in a cookie; clearing browser data removes it and revokes consent. The language cookie is only set after consent. The admin session cookie is separate and necessary for authentication and CSRF protection.
+- To withdraw preference-storage consent without clearing all site data, visit the page with `?browser-storage=false`; this records a denial and removes optional preference values and the language cookie.
 - First run: the setup wizard asks for a one-time code shown only to whoever runs the server
   (end of `install.sh`, `docker compose logs app`, or `docker compose exec app php bin/setup-code.php`).
 - Ingestion: optional source allow-list with `INGEST_ALLOW` (comma separated CIDRs; invalid entries are ignored

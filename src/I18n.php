@@ -10,13 +10,13 @@ namespace AISSeaStats;
  *   "_name"    the language's own name, shown in the language menus ("Nederlands")
  *   "_locale"  the locale used for numbers and dates (BCP 47, "nl-NL"); the code itself otherwise
  *   "_decimal" the decimal separator of the messages sent (alerts, summaries); "." otherwise
- * Any text missing from a file is taken from English (lang/en.json), so a partial translation works.
+ * Any text missing from a file is taken from English (lang/en-GB.json), so a partial translation works.
  * See docs/TRANSLATING.md.
  */
 final class I18n
 {
     /** The reference language: complete, and the fallback of every other one. */
-    public const BASE = 'en';
+    public const BASE = 'en-GB';
     private const CODE = '/^[a-z]{2,3}(-[A-Z]{2})?$/';
 
     private static ?string $lang = null;

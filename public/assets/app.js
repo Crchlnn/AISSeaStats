@@ -17,13 +17,16 @@
   var PAGE_SIZES = [10, 20, 50, 100];
   var state = { range: '30', topBy: 'passages', topLimit: 10, regLimit: 10, topPage: 0, regPage: 0, charts: {}, maps: {}, fitRange: null };
   try {
-    var saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
-    if (saved && RANGES[saved.range]) { state.range = saved.range; }
-    if (saved && /^(passages|days|length|speed|distance)$/.test(saved.topBy || '')) { state.topBy = saved.topBy; }
-    if (saved && PAGE_SIZES.indexOf(saved.topLimit) >= 0) { state.topLimit = saved.topLimit; }
-    if (saved && PAGE_SIZES.indexOf(saved.regLimit) >= 0) { state.regLimit = saved.regLimit; }
+    if (window.PreferenceConsent && window.PreferenceConsent.allowed()) {
+      var saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
+      if (saved && RANGES[saved.range]) { state.range = saved.range; }
+      if (saved && /^(passages|days|length|speed|distance)$/.test(saved.topBy || '')) { state.topBy = saved.topBy; }
+      if (saved && PAGE_SIZES.indexOf(saved.topLimit) >= 0) { state.topLimit = saved.topLimit; }
+      if (saved && PAGE_SIZES.indexOf(saved.regLimit) >= 0) { state.regLimit = saved.regLimit; }
+    }
   } catch (e) { /* storage unavailable: defaults */ }
   function saveView() {
+    if (!window.PreferenceConsent || !window.PreferenceConsent.allowed()) { return; }
     try {
       localStorage.setItem(VIEW_KEY, JSON.stringify({ range: state.range, topBy: state.topBy, topLimit: state.topLimit, regLimit: state.regLimit }));
     } catch (e) { /* ignore */ }
@@ -932,7 +935,7 @@
   }
 
   // ---------- Vessel dialog ----------
-  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
+  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12 3 6 3 0 0 0 1" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
 
   function openVessel(mmsi) {
     var dlg = $('vessel-dialog');
@@ -1008,7 +1011,7 @@
       var cr = $('vd-credit');
       if (!box || !cr || String(v.mmsi) !== String(($('vd-body').getAttribute('data-mmsi')))) { return; }
       var p = d.photo;
-      var add = cfg.isAdmin ? ' <a href="admin.php?photo_mmsi=' + encodeURIComponent(v.mmsi) + '#photos">' + esc(p ? t('vessel.photo_replace') : t('vessel.photo_add')) + '</a>' : '';
+      var add = cfg.isAdmin ? ' <a href="admin.php?photo_mmsi=' + encodeURIComponent(v.mmsi) + (new URL(location.href).searchParams.has('lang') ? '&lang=' + encodeURIComponent(new URL(location.href).searchParams.get('lang')) : '') + '#photos">' + esc(p ? t('vessel.photo_replace') : t('vessel.photo_add')) + '</a>' : '';
       if (!p) {
         cr.innerHTML = esc(v.imo ? t('vessel.no_photo') : t('vessel.no_photo_imo')) + add;
         return;
@@ -1178,7 +1181,9 @@
       (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
     var next = dark ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
-    try { localStorage.setItem('aisseastats-theme', next); } catch (e) { /* ignore */ }
+    if (window.PreferenceConsent && window.PreferenceConsent.allowed()) {
+      try { localStorage.setItem('aisseastats-theme', next); } catch (e) { /* ignore */ }
+    }
     rerender();
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerender);
@@ -1533,7 +1538,6 @@
     var glab = svgEl('g', { class: 'const-labels', 'aria-hidden': 'true' });
     Array.prototype.forEach.call(gn.querySelectorAll('text.const-label'), function (el) { glab.appendChild(el); });
     svg.appendChild(glab);
-    box.appendChild(svg);
     // Second pass with the real text widths: shorten any label still running past the edge of the drawing.
     Array.prototype.forEach.call(svg.querySelectorAll('text.const-label'), function (el) {
       var full = el.textContent, len = full.length;
@@ -1547,6 +1551,7 @@
       }
       el.setAttribute('data-short', el.textContent);
     });
+    box.appendChild(svg);
     constZoom(box, svg, W, H);
 
     // Legend of the vessel types shown, and the accessible list.
@@ -1771,7 +1776,7 @@
     if (last.routes) { renderRoutes(last.routes); }
     if (last.heatmap) { renderHeatmap(last.heatmap); }
     if (last.signal) { renderSignal(last.signal); }
-    if (constState.data) { renderConstellation(constState.data); }
+    if (typeof constState !== 'undefined' && constState.data) { renderConstellation(constState.data); }
   }
 
   // ---------- Tabs (1.3.0): statistics, passages, station health ----------
@@ -1795,7 +1800,7 @@
       history.replaceState(null, '', location.pathname + location.search + (name === 'stats' ? '' : '#' + name));
     }
     if (name === 'stats') {
-      // Maps and charts drawn while hidden have no size: give them their place again.
+      // Maps and charts drawn while hidden have no size yet.
       Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
       Object.keys(state.charts).forEach(function (k) { if (state.charts[k] && state.charts[k].resize) { state.charts[k].resize(); } });
       if (state.pendingDensity) { renderDensity(state.pendingDensity); }
@@ -1804,7 +1809,7 @@
         state.densityRange = null;
         if (last.routes) { renderRoutes(last.routes); }
         if (last.polar) { renderPolar(last.polar); }
-        if (constState.data) { renderConstellation(constState.data); }
+        if (typeof constState !== 'undefined' && constState.data) { renderConstellation(constState.data); }
       }
     }
     loadTab();
@@ -1890,7 +1895,7 @@
         '<dt>' + esc(t('px.furthest')) + '</dt><dd>' + esc(nm(p.max_dist_nm)) + '</dd>' +
         '<dt>' + esc(t('px.moved')) + '</dt><dd>' + esc(nm(p.moved_nm)) + '</dd>' +
         '<dt>' + esc(t('px.msgs')) + '</dt><dd>' + esc(num(p.msgs)) + '</dd></dl>' +
-        (p.track.length > 1 ? '<div class="map px-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
+        (p.track.length > 1 ? '<div class="vd-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
       if (pxState.map) { pxState.map.remove(); pxState.map = null; }
       if (p.track.length > 1) {
         var map = pxState.map = baseMap($('px-map'), { zoomControl: true });
@@ -2027,8 +2032,15 @@
   // ---------- Cards that can be folded (1.3.0), remembered in this browser ----------
   var FOLD_KEY = 'aisseastats-folded';
   var folded = {};
-  try { folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { folded = {}; }
-  function saveFolded() { try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* ignore */ } }
+  try {
+    if (window.PreferenceConsent && window.PreferenceConsent.allowed()) {
+      folded = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {};
+    }
+  } catch (e) { folded = {}; }
+  function saveFolded() {
+    if (!window.PreferenceConsent || !window.PreferenceConsent.allowed()) { return; }
+    try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* ignore */ }
+  }
   function foldCount() { return Object.keys(folded).filter(function (k) { return folded[k]; }).length; }
   function setFold(card, key, on) {
     card.classList.toggle('folded', on);
@@ -2042,7 +2054,7 @@
       // A chart or map drawn while folded has no size yet.
       Array.prototype.forEach.call(card.querySelectorAll('canvas'), function (c) { if (state.charts[c.id]) { state.charts[c.id].resize(); } });
       Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
-      if (constState.data && card.id === 'constellation-card') { renderConstellation(constState.data); }
+      if (typeof constState !== 'undefined' && constState.data && card.id === 'constellation-card') { renderConstellation(constState.data); }
       if (state.pendingDensity) { renderDensity(state.pendingDensity); }
     }
   }
