@@ -1702,10 +1702,13 @@
   // ---------- Language picker ----------
   var LANGUAGE_KEY = 'aisseastats-language';
   var FLAGS = {
-    'ca-ES': '🇪🇸', 'en-GB': '🇬🇧', 'en-US': '🇺🇸', 'es-ES': '🇪🇸',
+    'ca-ES': '', 'en-GB': '🇬🇧', 'en-US': '🇺🇸', 'es-ES': '🇪🇸',
     'fr-FR': '🇫🇷', 'nl-NL': '🇳🇱', 'pt-BR': '🇧🇷'
   };
-  function flagForLanguage(code) { return FLAGS[code] || '🏳️'; }
+  function languageFlagHtml(code) {
+    if (code === 'ca-ES') { return '<span class="catalonia-flag" aria-label="Catalunya"></span>'; }
+    return esc(FLAGS[code] || '🏳️');
+  }
   function preferredLanguage() {
     try {
       var saved = localStorage.getItem(LANGUAGE_KEY);
@@ -1734,11 +1737,11 @@
     var toggleFlag = $('language-flag');
     var menu = $('language-menu');
     if (!toggleFlag || !menu) { return; }
-    toggleFlag.textContent = flagForLanguage(active);
+    toggleFlag.innerHTML = languageFlagHtml(active);
     $('language-toggle').setAttribute('aria-label', cfg.i18n['setup.lang'] || 'Language');
     var items = '<button type="button" class="language-option" role="menuitem" data-lang="auto" aria-current="' + (preference === 'auto' ? 'true' : 'false') + '"><span class="language-flag">🇺🇳</span><span class="language-name">' + esc(cfg.i18n['setup.lang_auto'] || 'Automatic') + '</span></button>';
     Object.keys(cfg.languages).sort(function (a, b) { return cfg.languages[a].localeCompare(cfg.languages[b]); }).forEach(function (code) {
-      items += '<button type="button" class="language-option" role="menuitem" data-lang="' + esc(code) + '" aria-current="' + (preference === code ? 'true' : 'false') + '"><span class="language-flag">' + flagForLanguage(code) + '</span><span class="language-name">' + esc(cfg.languages[code]) + '</span></button>';
+      items += '<button type="button" class="language-option" role="menuitem" data-lang="' + esc(code) + '" aria-current="' + (preference === code ? 'true' : 'false') + '"><span class="language-flag">' + languageFlagHtml(code) + '</span><span class="language-name">' + esc(cfg.languages[code]) + '</span></button>';
     });
     menu.innerHTML = items;
   }
@@ -1956,7 +1959,7 @@
         '<dt>' + esc(t('px.furthest')) + '</dt><dd>' + esc(nm(p.max_dist_nm)) + '</dd>' +
         '<dt>' + esc(t('px.moved')) + '</dt><dd>' + esc(nm(p.moved_nm)) + '</dd>' +
         '<dt>' + esc(t('px.msgs')) + '</dt><dd>' + esc(num(p.msgs)) + '</dd></dl>' +
-        (p.track.length > 1 ? '<div class="map px-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
+        (p.track.length > 1 ? '<div class="vd-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
       if (pxState.map) { pxState.map.remove(); pxState.map = null; }
       if (p.track.length > 1) {
         var map = pxState.map = baseMap($('px-map'), { zoomControl: true });

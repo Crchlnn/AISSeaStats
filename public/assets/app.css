@@ -601,3 +601,20 @@ pre.cmd {
 .language-option[aria-current="true"] { color: var(--accent); }
 .language-option .language-name { overflow: hidden; text-overflow: ellipsis; }
 .language-flag { display: inline-block; width: 24px; font-size: 20px; line-height: 1; text-align: center; }
+.language-flag .catalonia-flag,
+#language-flag .catalonia-flag,
+.catalonia-flag {
+  display: inline-block;
+  width: 24px;
+  height: 16px;
+  border: 1px solid rgba(0, 0, 0, .18);
+  border-radius: 2px;
+  vertical-align: middle;
+  background: repeating-linear-gradient(
+    to bottom,
+    #ffcc00 0,
+    #ffcc00 3px,
+    #da121a 3px,
+    #da121a 6px
+  );
+}

@@ -49,7 +49,7 @@ check('null island rejected', !Geo::validPosition(0, 0));
 check('valid position', Geo::validPosition('49.1', '6.2'));
 
 // Languages (1.3.0): one file each, browser language matched, English for anything missing.
-check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en-GB' => 'English', 'en-US' => 'English (US)', 'es-ES' => 'Español', 'fr-FR' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português do Brasil']);
+check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en-GB' => 'English (GB)', 'en-US' => 'English (US)', 'es-ES' => 'Español', 'fr-FR' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português do Brasil']);
 check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr-FR' && I18n::fromAcceptLanguage('nl-BE,nl;q=0.9') === 'nl-NL'
     && I18n::fromAcceptLanguage('ca-FR,ca;q=0.9') === 'ca-ES' && I18n::fromAcceptLanguage('es-MX,es;q=0.9') === 'es-ES'
     && I18n::fromAcceptLanguage('en-US,en;q=0.9') === 'en-US' && I18n::fromAcceptLanguage('en-AU,en;q=0.9') === 'en-GB'
@@ -829,6 +829,5 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     Settings::set('notify_state', null);
     Alert::$http = null;
 }
-
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
