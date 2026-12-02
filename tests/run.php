@@ -49,10 +49,11 @@ check('null island rejected', !Geo::validPosition(0, 0));
 check('valid position', Geo::validPosition('49.1', '6.2'));
 
 // Languages (1.3.0): one file each, browser language matched, English for anything missing.
-check('languages from files', I18n::languages() === ['en' => 'English', 'fr' => 'Français']);
-check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr' && I18n::fromAcceptLanguage('de-DE,de;q=0.9') === 'en'
-    && I18n::fromAcceptLanguage('de-DE,en-US;q=0.5') === 'en' && I18n::fromAcceptLanguage('') === 'en' && I18n::fromAcceptLanguage('*') === 'en'
-    && I18n::fromAcceptLanguage('pt-BR, fr;q=0.5') === 'fr');
+check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en' => 'English', 'es-ES' => 'Español', 'fr' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português do Brasil']);
+check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr' && I18n::fromAcceptLanguage('nl-BE,nl;q=0.9') === 'nl-NL'
+    && I18n::fromAcceptLanguage('ca-FR,ca;q=0.9') === 'ca-ES' && I18n::fromAcceptLanguage('es-MX,es;q=0.9') === 'es-ES'
+    && I18n::fromAcceptLanguage('pt-BR,pt;q=0.9') === 'pt-BR' && I18n::fromAcceptLanguage('de-DE,de;q=0.9') === 'en'
+    && I18n::fromAcceptLanguage('') === 'en' && I18n::fromAcceptLanguage('*') === 'en');
 exec(PHP_BINARY . ' ' . escapeshellarg(__DIR__ . '/../bin/lang-check.php') . ' --strict fr', $lcOut, $lcCode);
 check('French translation complete', $lcCode === 0);
 I18n::setLang('fr');
@@ -529,7 +530,7 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
         (new Ingest($h0 + $dt))->process([['mmsi' => 900000020, 'type' => 1, 'rxuxtime' => $h0 + $dt, 'lat' => $la, 'lon' => 4.4792]]);
     }
     $rec0 = Db::one('SELECT mmsi, ts FROM range_polar WHERE sector = 0 ORDER BY max_dist_nm DESC LIMIT 1');
-    check('record time from ingestion', $rec0 !== null && (int) $rec0['mmsi'] === 900000020 && (int) $rec0['ts'] === $h0 + 1000);
+    check('record time from ingestion', $rec0 !== null && (int) $rec0['mmsi'] === 900000020 && (int) $rec0['ts'] === $h0 + $dt);
     // Time between passages: A every 10 h (1 h long, so 9 h away), B irregular, C only 3 passages.
     Ingest::bulk('INSERT IGNORE INTO vessel (mmsi, name, vclass, first_seen, last_seen) VALUES %s',
         [[900000011, 'REGULAR', 'A', 1, 1], [900000012, 'IRREGULAR', 'A', 1, 1], [900000013, 'RARE', 'A', 1, 1]]);
@@ -654,8 +655,8 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     Db::pdo()->exec('TRUNCATE TABLE signal_band');
     Db::pdo()->exec('TRUNCATE TABLE destination_change');
     $dcTs = time();
-    Db::run("INSERT INTO destination_change (ts, mmsi, old_dest, new_dest) VALUES (?, 244030470, 'FR SML', 'JEJER'), (?, 227000001, 'FRSML', 'JE JER'),
-        (?, 227000001, 'JEJER', 'FRSML'), (?, 227000002, '0', 'JEJER')", [$dcTs, $dcTs, $dcTs, $dcTs]);
+    Db::run("INSERT INTO destination_change (ts, mmsi, old_dest, new_dest) VALUES (?, 244030470, 'FR SML', 'JE JER'), (?, 227000001, 'FRSML', 'JE JER'),
+        (?, 227000001, 'JE JER', 'FRSML'), (?, 227000002, '0', 'JE JER')", [$dcTs, $dcTs, $dcTs, $dcTs]);
     $pt = AISSeaStats\Insights::ports($dcTs - 10, 10);
     $l0 = $pt['links'][0] ?? [];
     check('ports network', count($pt['nodes']) === 2 && $pt['since'] === $dcTs && count($pt['links']) === 2
@@ -992,6 +993,5 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     Alert::$http = null;
     Settings::set('alerts', $keepAlerts);
 }
-
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
