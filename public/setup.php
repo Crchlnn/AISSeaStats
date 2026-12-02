@@ -176,7 +176,7 @@ Page::open(I18n::t('setup.title'));
         <label for="lang"><?= $t('setup.lang') ?></label>
         <select id="lang" name="lang">
           <option value="auto"<?= $values['lang'] === 'auto' ? ' selected' : '' ?>><?= $t('setup.lang_auto') ?></option>
-          <?php foreach (I18n::languages() as $code => $name): ?>
+          <?php foreach (Page::languages() as $code => $name): ?>
           <option value="<?= Web::e($code) ?>"<?= $values['lang'] === $code ? ' selected' : '' ?>><?= Web::e($name) ?></option>
           <?php endforeach; ?>
         </select>

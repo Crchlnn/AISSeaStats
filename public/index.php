@@ -359,6 +359,7 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
 <script src="<?= Web::asset('assets/vendor/chartjs/chart.umd.min.js') ?>"></script>
 <script src="<?= Web::asset('assets/vendor/leaflet/leaflet.js') ?>"></script>
 <script src="<?= Web::asset('assets/vendor/leaflet-heat/leaflet-heat.js') ?>"></script>
+<script src="<?= Web::asset('assets/language.js') ?>"></script>
 <script src="<?= Web::asset('assets/app.js') ?>"></script>
 </body>
 </html>
