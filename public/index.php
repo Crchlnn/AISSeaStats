@@ -19,10 +19,27 @@ try {
 $isAdmin = Web::hasSessionCookie() && Web::isAdmin();
 Web::headers();
 
+$languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : (string) ($_COOKIE['aisseastats-language'] ?? '');
+if ($languageOverride === 'auto') {
+    I18n::setLang(I18n::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
+} elseif (I18n::isLang($languageOverride)) {
+    I18n::setLang($languageOverride);
+}
+
+$configuredLanguage = (string) Settings::get('lang');
+if (!I18n::isLang($configuredLanguage)) {
+    $configuredLanguage = 'auto';
+}
+$languagePreference = $languageOverride === 'auto' || I18n::isLang($languageOverride)
+    ? $languageOverride
+    : $configuredLanguage;
+
 $cfg = [
     'lang' => I18n::lang(),
     'locale' => I18n::locale(),
     'i18n' => I18n::dict(),
+    'languages' => I18n::languages(),
+    'languagePreference' => $languagePreference,
     'station' => [
         'name' => Settings::get('station_name'),
         'lat' => Settings::publicStation()['lat'],
@@ -61,6 +78,12 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
     <div class="search">
       <input type="search" id="search" placeholder="<?= $t('search.placeholder') ?>" autocomplete="off" aria-label="<?= $t('search.placeholder') ?>">
       <ul id="search-results" class="search-results" hidden></ul>
+    </div>
+    <div class="language-picker">
+      <button class="icon-btn" id="language-toggle" type="button" aria-haspopup="menu" aria-expanded="false" title="<?= $t('setup.lang') ?>">
+        <span id="language-flag" aria-hidden="true"></span>
+      </button>
+      <div id="language-menu" class="language-menu" role="menu" hidden></div>
     </div>
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="<?= $t('theme.toggle') ?>" title="<?= $t('theme.toggle') ?>">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>

@@ -22,7 +22,7 @@ $load = static function (string $file): array {
     }
     return $data;
 };
-$base = $load("$root/lang/en.json");
+$base = $load("$root/lang/en-GB.json");
 $ph = static function (string $s): array {
     preg_match_all('/\{[a-z0-9_]+\}/', $s, $m);
     $p = array_unique($m[0]);
@@ -33,7 +33,7 @@ $ph = static function (string $s): array {
 $bad = 0;
 foreach (glob("$root/lang/*.json") ?: [] as $file) {
     $code = basename($file, '.json');
-    if ($code === 'en' || ($only !== [] && !in_array($code, $only, true))) {
+    if ($code === 'en-GB' || ($only !== [] && !in_array($code, $only, true))) {
         continue;
     }
     $own = $load($file);

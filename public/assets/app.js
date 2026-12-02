@@ -932,7 +932,7 @@
   }
 
   // ---------- Vessel dialog ----------
-  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
+  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12 3 6 3 0 0 0 1" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
 
   function openVessel(mmsi) {
     var dlg = $('vessel-dialog');
@@ -1533,7 +1533,6 @@
     var glab = svgEl('g', { class: 'const-labels', 'aria-hidden': 'true' });
     Array.prototype.forEach.call(gn.querySelectorAll('text.const-label'), function (el) { glab.appendChild(el); });
     svg.appendChild(glab);
-    box.appendChild(svg);
     // Second pass with the real text widths: shorten any label still running past the edge of the drawing.
     Array.prototype.forEach.call(svg.querySelectorAll('text.const-label'), function (el) {
       var full = el.textContent, len = full.length;
@@ -1700,6 +1699,73 @@
     }, 200);
   });
 
+  // ---------- Language picker ----------
+  var LANGUAGE_KEY = 'aisseastats-language';
+  var FLAGS = {
+    'ca-ES': '🇪🇸', 'en-GB': '🇬🇧', 'en-US': '🇺🇸', 'es-ES': '🇪🇸',
+    'fr-FR': '🇫🇷', 'nl-NL': '🇳🇱', 'pt-BR': '🇧🇷'
+  };
+  function flagForLanguage(code) { return FLAGS[code] || '🏳️'; }
+  function preferredLanguage() {
+    try {
+      var saved = localStorage.getItem(LANGUAGE_KEY);
+      if (saved === 'auto' || cfg.languages[saved]) { return saved; }
+    } catch (e) { /* storage unavailable */ }
+    return cfg.languagePreference || 'auto';
+  }
+  (function applyStoredPreference() {
+    var url = new URL(location.href);
+    if (url.searchParams.has('lang')) { return; }
+    var preference = preferredLanguage();
+    if (preference !== 'auto' && cfg.lang === preference) { return; }
+    if (preference === 'auto' && cfg.languagePreference === 'auto') { return; }
+    url.searchParams.set('lang', preference);
+    location.replace(url.toString());
+  }());
+  function closeLanguageMenu() {
+    var menu = $('language-menu');
+    var toggle = $('language-toggle');
+    if (menu) { menu.hidden = true; }
+    if (toggle) { toggle.setAttribute('aria-expanded', 'false'); }
+  }
+  function renderLanguagePicker() {
+    var active = cfg.lang;
+    var preference = preferredLanguage();
+    var toggleFlag = $('language-flag');
+    var menu = $('language-menu');
+    if (!toggleFlag || !menu) { return; }
+    toggleFlag.textContent = flagForLanguage(active);
+    $('language-toggle').setAttribute('aria-label', cfg.i18n['setup.lang'] || 'Language');
+    var items = '<button type="button" class="language-option" role="menuitem" data-lang="auto" aria-current="' + (preference === 'auto' ? 'true' : 'false') + '"><span class="language-flag">🇺🇳</span><span class="language-name">' + esc(cfg.i18n['setup.lang_auto'] || 'Automatic') + '</span></button>';
+    Object.keys(cfg.languages).sort(function (a, b) { return cfg.languages[a].localeCompare(cfg.languages[b]); }).forEach(function (code) {
+      items += '<button type="button" class="language-option" role="menuitem" data-lang="' + esc(code) + '" aria-current="' + (preference === code ? 'true' : 'false') + '"><span class="language-flag">' + flagForLanguage(code) + '</span><span class="language-name">' + esc(cfg.languages[code]) + '</span></button>';
+    });
+    menu.innerHTML = items;
+  }
+  renderLanguagePicker();
+  $('language-toggle').addEventListener('click', function () {
+    var menu = $('language-menu');
+    var open = menu.hidden;
+    menu.hidden = !open;
+    $('language-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  $('language-menu').addEventListener('click', function (e) {
+    var option = e.target.closest('[data-lang]');
+    if (!option) { return; }
+    var lang = option.getAttribute('data-lang');
+    try { localStorage.setItem(LANGUAGE_KEY, lang); } catch (e2) { /* storage unavailable */ }
+    document.cookie = 'aisseastats-language=' + encodeURIComponent(lang) + '; path=/; max-age=31536000; SameSite=Lax';
+    var url = new URL(location.href);
+    url.searchParams.set('lang', lang);
+    location.href = url.toString();
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.language-picker')) { closeLanguageMenu(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeLanguageMenu(); }
+  });
+
   // ---------- Loading ----------
   var last = {};
   function fail(id) { return function (err) { console.error(id, err); }; }
@@ -1795,7 +1861,7 @@
       history.replaceState(null, '', location.pathname + location.search + (name === 'stats' ? '' : '#' + name));
     }
     if (name === 'stats') {
-      // Maps and charts drawn while hidden have no size: give them their place again.
+      // Maps and charts drawn while hidden have no size yet.
       Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
       Object.keys(state.charts).forEach(function (k) { if (state.charts[k] && state.charts[k].resize) { state.charts[k].resize(); } });
       if (state.pendingDensity) { renderDensity(state.pendingDensity); }

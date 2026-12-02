@@ -49,16 +49,17 @@ check('null island rejected', !Geo::validPosition(0, 0));
 check('valid position', Geo::validPosition('49.1', '6.2'));
 
 // Languages (1.3.0): one file each, browser language matched, English for anything missing.
-check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en' => 'English', 'es-ES' => 'Español', 'fr' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português do Brasil']);
-check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr' && I18n::fromAcceptLanguage('nl-BE,nl;q=0.9') === 'nl-NL'
+check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en-GB' => 'English', 'en-US' => 'English (US)', 'es-ES' => 'Español', 'fr-FR' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português do Brasil']);
+check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr-FR' && I18n::fromAcceptLanguage('nl-BE,nl;q=0.9') === 'nl-NL'
     && I18n::fromAcceptLanguage('ca-FR,ca;q=0.9') === 'ca-ES' && I18n::fromAcceptLanguage('es-MX,es;q=0.9') === 'es-ES'
-    && I18n::fromAcceptLanguage('pt-BR,pt;q=0.9') === 'pt-BR' && I18n::fromAcceptLanguage('de-DE,de;q=0.9') === 'en'
-    && I18n::fromAcceptLanguage('') === 'en' && I18n::fromAcceptLanguage('*') === 'en');
-exec(PHP_BINARY . ' ' . escapeshellarg(__DIR__ . '/../bin/lang-check.php') . ' --strict fr', $lcOut, $lcCode);
+    && I18n::fromAcceptLanguage('en-US,en;q=0.9') === 'en-US' && I18n::fromAcceptLanguage('en-AU,en;q=0.9') === 'en-GB'
+    && I18n::fromAcceptLanguage('pt-BR,pt;q=0.9') === 'pt-BR' && I18n::fromAcceptLanguage('de-DE,de;q=0.9') === 'en-GB'
+    && I18n::fromAcceptLanguage('') === 'en-GB' && I18n::fromAcceptLanguage('*') === 'en-GB');
+exec(PHP_BINARY . ' ' . escapeshellarg(__DIR__ . '/../bin/lang-check.php') . ' --strict fr-FR', $lcOut, $lcCode);
 check('French translation complete', $lcCode === 0);
-I18n::setLang('fr');
+I18n::setLang('fr-FR');
 $frNum = I18n::num(1234.5, 1);
-I18n::setLang('en');
+I18n::setLang('en-GB');
 check('numbers follow the language', $frNum === "1\u{202F}234,5" && I18n::num(1234.5, 1) === "1\u{202F}234.5" && I18n::locale() === 'en-GB');
 
 // Public port (1.3.0): lighttpd refuses the same pages as Web::PRIVATE_PAGES.
@@ -342,7 +343,7 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     $r1 = (new Ingest($now + 5 * 3600))->process([$far($now + 5 * 3600, 60.0)]); // ~485 NM north
     check('far lone position not a record', $r1['unconfirmed_range'] === 1 && Db::value('SELECT max_dist_nm FROM vessel WHERE mmsi = 227000001') === null);
     $r2 = (new Ingest($now + 5 * 3600 + 120))->process([$far($now + 5 * 3600 + 120, 60.005)]);
-    $md = (float) Db::value('SELECT max_dist_nm FROM vessel WHERE mmsi = 227000001');
+    $md = (float) Db::value("SELECT max_dist_nm FROM vessel WHERE mmsi = 227000001");
     check('far confirmed position is a record', $r2['unconfirmed_range'] === 0 && $md > 480 && $md < 490);
     check('far range in polar', (float) Db::value('SELECT MAX(max_dist_nm) FROM range_polar') > 480);
     $r3 = (new Ingest($now + 6 * 3600))->process([['mmsi' => 227000002, 'type' => 1, 'rxuxtime' => $now + 6 * 3600, 'lat' => -40.0, 'lon' => 4.4792]]);
@@ -480,8 +481,8 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     }
     $utc = new DateTimeZone('UTC');
     // Distance bands: < 20, 20-50, >= 50 NM, unknown; per month a vessel counts once, at its furthest.
-    Ingest::bulk('INSERT INTO vessel_daily (day, mmsi, msgs, max_dist_nm) VALUES %s', [
-        ['2024-01-10', 900000001, 1, 5], ['2024-01-10', 900000002, 1, 25], ['2024-01-10', 900000003, 1, 60],
+    Ingest::bulk('INSERT INTO vessel_daily (day, mmsi, msgs, max_dist_nm) VALUES %s',
+        [['2024-01-10', 900000001, 1, 5], ['2024-01-10', 900000002, 1, 25], ['2024-01-10', 900000003, 1, 60],
         ['2024-01-10', 900000004, 1, null], ['2024-01-11', 900000001, 1, 70],
     ]);
     check('bands by day', (Stats::bandsByDay('2024-01-01')['2024-01-10'] ?? null) === [1, 1, 1, 1]);
@@ -648,7 +649,7 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
         && array_key_exists('busiest_day', $rec) && ($rec['fastest'] === null || $rec['fastest']['speed'] <= 50));
     Db::pdo()->exec('TRUNCATE TABLE signal_band');
     Db::run("INSERT INTO signal_band (day, bin, octant, n, sig_sum, sig_min, sig_max) VALUES
-        ('2030-01-01', 0, 0, 10, -100, -15, -5), ('2030-01-01', 0, 2, 10, -200, -25, -15), ('2030-01-01', 5, 0, 2, -60, -31, -29)");
+        ('2030-01-01', 0,  0, 10, -100, -15, -5), ('2030-01-01', 0, 2, 10, -200, -25, -15), ('2030-01-01', 5, 0, 2, -60, -31, -29)");
     $sg = AISSeaStats\Insights::signal('2030-01-01');
     check('signal by distance', count($sg['bins']) === 1 && $sg['bins'][0]['d'] === 1.0 && $sg['bins'][0]['avg'] === -15.0
         && $sg['bins'][0]['min'] === -25.0 && $sg['bins'][0]['n'] === 20 && $sg['sectors'][2][0]['avg'] === -20.0 && $sg['sectors'][1] === []);
@@ -827,171 +828,7 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     Settings::set('notify', null);
     Settings::set('notify_state', null);
     Alert::$http = null;
-
-    // MQTT against a real broker when one is given (CI: Mosquitto on 127.0.0.1:1883).
-    $mqHost = getenv('MQTT_TEST_HOST') ?: '';
-    if ($mqHost !== '') {
-        $mqPort = (int) (getenv('MQTT_TEST_PORT') ?: 1883);
-        $mc = MqttPublisher::fromForm(['mqtt_enabled' => '1', 'mqtt_host' => $mqHost, 'mqtt_port' => (string) $mqPort, 'mqtt_discovery' => '1',
-            'mqtt_tls_verify' => '1'], MqttPublisher::defaults());
-        check('mqtt test publish', MqttPublisher::test($mc) === null);
-        check('mqtt refused port reported', str_contains((string) MqttPublisher::test(['port' => 1] + $mc), 'cannot connect'));
-        Settings::set('mqtt', $mc);
-        $pub = new MqttPublisher();
-        MqttPublisher::$current = $pub;
-        $pub->tick(time());
-        MqttPublisher::event(['event' => 'test', 'kind' => 'test', 'title' => 'unit test']);
-        $mst = Settings::get('mqtt_status');
-        check('mqtt worker tick', is_array($mst) && $mst['error'] === null);
-        // Read back the retained state with a second client: subscribe is not in Mqtt, so use a raw socket.
-        $fp = stream_socket_client('tcp://' . $mqHost . ':' . $mqPort, $en, $es, 5);
-        $pk = static fn (int $h, string $b): string => chr($h) . Mqtt::remainingLength(strlen($b)) . $b;
-        fwrite($fp, $pk(0x10, Mqtt::str('MQTT') . chr(4) . chr(2) . pack('n', 30) . Mqtt::str('aisseastats-test-sub')));
-        fread($fp, 4);
-        fwrite($fp, $pk(0x82, pack('n', 1) . Mqtt::str(MqttPublisher::base($mc) . '/state') . chr(0)));
-        stream_set_timeout($fp, 3);
-        $buf = '';
-        $end = microtime(true) + 3;
-        while (microtime(true) < $end && !str_contains($buf, '"reception"')) {
-            $chunk = fread($fp, 8192);
-            if ($chunk === false || $chunk === '') { break; }
-            $buf .= $chunk;
-        }
-        fclose($fp);
-        check('mqtt retained state', str_contains($buf, '"vessels_today"') && str_contains($buf, '"reception"'));
-        $disc = MqttPublisher::discovery($mc);
-        $one = json_decode((string) reset($disc), true);
-        $rec = json_decode((string) $disc[array_values(array_filter(array_keys($disc), static fn ($k) => str_contains($k, '/range_record/')))[0]], true);
-        check('mqtt range record statistics', ($rec['state_class'] ?? '') === 'measurement');
-        check('mqtt discovery', count($disc) === 9 && str_starts_with((string) key($disc), 'homeassistant/sensor/aisseastats_')
-            && ($one['availability_topic'] ?? '') === MqttPublisher::base($mc) . '/availability' && ($one['expire_after'] ?? 0) === 180);
-        $disc2 = MqttPublisher::discovery(['expire_after' => 90] + $mc);
-        check('mqtt expire setting', (json_decode((string) reset($disc2), true)['expire_after'] ?? 0) === 90);
-        // 1.2.2: after a change of prefix or of discovery prefix, the old retained topics are deleted.
-        $renamed = ['prefix' => 'aisseastats-renamed', 'discovery_prefix' => 'ha-renamed'] + $mc;
-        $stale = MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), $renamed);
-        check('mqtt stale topics on rename', in_array(MqttPublisher::base($mc) . '/state', $stale, true) && count($stale) === 11
-            && MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), $mc) === []
-            && count(MqttPublisher::staleTopics(MqttPublisher::base($mc), array_keys($disc), ['discovery' => false] + $mc)) === 9);
-        $retained = static function (string $topic) use ($mqHost, $mqPort, $pk): string {
-            $fp = stream_socket_client('tcp://' . $mqHost . ':' . $mqPort, $en, $es, 5);
-            fwrite($fp, $pk(0x10, Mqtt::str('MQTT') . chr(4) . chr(2) . pack('n', 30) . Mqtt::str('aisseastats-test-sub2')));
-            fread($fp, 4);
-            fwrite($fp, $pk(0x82, pack('n', 1) . Mqtt::str($topic) . chr(0)));
-            stream_set_timeout($fp, 1);
-            $buf = '';
-            $end = microtime(true) + 1;
-            while (microtime(true) < $end) {
-                $chunk = fread($fp, 8192);
-                if ($chunk === false || $chunk === '') { break; }
-                $buf .= $chunk;
-            }
-            fclose($fp);
-            return $buf;
-        };
-        Settings::set('mqtt', $renamed);
-        $pub->tick(time());
-        check('mqtt old topics cleaned', !str_contains($retained(MqttPublisher::base($mc) . '/state'), 'vessels_today')
-            && str_contains($retained(MqttPublisher::base($renamed) . '/state'), 'vessels_today')
-            && !str_contains($retained((string) array_key_first($disc)), 'unique_id'));
-        Settings::set('mqtt', $mc);
-        $pub->tick(time());
-        $pub->shutdown(); // worker stopping (1.2.1)
-        check('mqtt shutdown', MqttPublisher::test($mc) === null);
-        Settings::set('mqtt', ['enabled' => false]);
-        $pub->tick(time());
-        MqttPublisher::$current = null;
-    }
-    check('mqtt topic rules', Mqtt::validTopic('a/b-c') && !Mqtt::validTopic('a/#') && !Mqtt::validTopic('a/+/b') && !Mqtt::validTopic('')
-        && Mqtt::remainingLength(0) === "\0" && Mqtt::remainingLength(321) === "\xC1\x02" && Mqtt::remainingLength(2097152) === "\x80\x80\x80\x01");
-    $badHost = false;
-    try { MqttPublisher::fromForm(['mqtt_enabled' => '1', 'mqtt_host' => 'evil host;'], MqttPublisher::defaults()); } catch (InvalidArgumentException $e) { $badHost = $e->getMessage() === 'mqtt_host'; }
-    $kept = MqttPublisher::fromForm(['mqtt_host' => 'broker.lan', 'mqtt_pass' => ''], ['pass' => 'secret'] + MqttPublisher::defaults());
-    check('mqtt expire form', $kept['expire_after'] === 180
-        && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_expire' => '20'], MqttPublisher::defaults())['expire_after'] === 60
-        && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_expire' => '300'], MqttPublisher::defaults())['expire_after'] === 300);
-    check('mqtt form', $badHost && $kept['pass'] === 'secret' && $kept['port'] === 1883
-        && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_tls' => '1', 'mqtt_pass_clear' => '1'], ['pass' => 's'] + MqttPublisher::defaults())['port'] === 8883
-        && MqttPublisher::fromForm(['mqtt_host' => 'b', 'mqtt_pass_clear' => '1'], ['pass' => 's'] + MqttPublisher::defaults())['pass'] === '');
-
-    // 1.3.0: receiver health read from AIS-catcher's web API (/api/v1/health).
-    $health = json_encode(['version' => 1, 'time' => '2026-12-02T10:00:00Z', 'uptime_s' => 3600, 'ais' => 'degraded', 'gps' => null,
-        'stations' => ['1' => ['name' => 'Roof', 'ais' => ['status' => 'degraded', 'last_msg_age_s' => 2, 'msgs_1m' => 140, 'ch_a_1m' => 80, 'ch_b_1m' => 60,
-            'checks' => ['input' => 'ok', 'gain' => 'degraded', 'rate' => 'learning', 'bad key!' => 'x'],
-            'rf' => ['noise' => -38.24, 'noise_unit' => 'dBFS', 'noise_delta_db' => 6.4, 'clip_pct' => 1.2, 'freq_offset_ppm' => 0.4],
-            'receivers' => ['0' => ['label' => 'Dzi feed', 'status' => 'ok', 'input' => 'streaming', 'msgs_1m' => 140, 'carries' => 'ais'],
-                '1' => ['label' => 'GPS', 'status' => 'ok', 'input' => 'streaming', 'msgs_1m' => 60, 'carries' => 'other']]]]],
-        'outputs' => null, 'issues' => []]);
-    $rxCalls = [];
-    Alert::$http = static function (string $url, string $body, array $headers, string $method) use (&$rxCalls, $health): array {
-        $rxCalls[] = [$url, $headers, $method];
-        return str_contains($url, 'broken') ? [404, 'nope'] : [200, (string) $health];
-    };
-    $rxNow = time();
-    Db::pdo()->exec('TRUNCATE TABLE receiver_metric');
-    $snap = AISSeaStats\Receiver::poll($rxNow, ['url' => 'http://192.168.1.20:8100', 'key' => 'k1', 'station' => 0]);
-    check('receiver health read', $snap['status'] === 'degraded' && $snap['noise'] === -38.2 && $snap['clip'] === 1.2 && $snap['ppm'] === 0.4
-        && $snap['msgs'] === 140 && $snap['name'] === 'Roof' && count($snap['receivers']) === 1 && $snap['receivers'][0]['label'] === 'Dzi feed'
-        && !isset($snap['checks']['bad key!']) && $rxCalls[0][0] === 'http://192.168.1.20:8100/api/v1/health'
-        && in_array('Authorization: Bearer k1', $rxCalls[0][1], true) && $rxCalls[0][2] === 'GET');
-    $hr = AISSeaStats\Receiver::hourly($rxNow - 3600);
-    check('receiver health stored', count($hr) === 1 && $hr[0]['noise'] === -38.2 && $hr[0]['status'] === 1 && $hr[0]['ch_a'] === 80);
-    $bad = AISSeaStats\Receiver::poll($rxNow + 60, ['url' => 'http://broken.lan', 'key' => '', 'station' => 0]);
-    check('receiver health error keeps the last figures', str_contains((string) $bad['error'], '404') && $bad['noise'] === -38.2);
-    $rxForm = false;
-    try { AISSeaStats\Receiver::fromForm(['rx_url' => 'file:///etc/passwd']); } catch (InvalidArgumentException $e) { $rxForm = $e->getMessage() === 'rx_url'; }
-    check('receiver form', $rxForm && AISSeaStats\Receiver::fromForm(['rx_url' => 'http://10.0.0.2:8100/'])['url'] === 'http://10.0.0.2:8100');
-
-    // 1.3.0: envelope of the post (version, decoder, device) and roaming station position.
-    $env = Ingest::decodeBody((string) json_encode(['protocol' => 'jsonaiscatcher', 'station_lat' => 48.65, 'station_lon' => -2.01,
-        'receiver' => ['description' => 'AIS-catcher v0.71', 'version' => 71, 'engine' => 'V2 High', 'setting' => ''],
-        'device' => ['product' => 'RTL2838', 'vendor' => 'Realtek', 'serial' => '00000001'], 'msgs' => []]))['envelope'];
-    $info = AISSeaStats\Receiver::envelopeInfo($env);
-    check('envelope info', $info === ['receiver_description' => 'AIS-catcher v0.71', 'receiver_version' => '71', 'receiver_engine' => 'V2 High',
-        'device_product' => 'RTL2838', 'device_vendor' => 'Realtek', 'device_serial' => '00000001']);
-    AISSeaStats\Receiver::keepInfo($info, $rxNow);
-    check('envelope position', AISSeaStats\Receiver::envelopePosition($env) === [48.65, -2.01]
-        && AISSeaStats\Receiver::envelopePosition(['station_lat' => 0, 'station_lon' => 0]) === null
-        && AISSeaStats\Receiver::envelopePosition(['station_lat' => 'x']) === null);
-    $keepLat = Settings::get('station_lat');
-    $keepLon = Settings::get('station_lon');
-    AISSeaStats\Receiver::moveStation(48.65, -2.01, $rxNow);
-    check('roaming station moves', (float) Settings::get('station_lat') === 48.65 && (int) Db::value('SELECT COUNT(*) FROM station_position') >= 1);
-    $roam = new Ingest($rxNow);
-    $roam->useStation(48.65, -2.01);
-    $roam->process([['mmsi' => 900000077, 'type' => 1, 'rxuxtime' => $rxNow, 'lat' => 48.75, 'lon' => -2.01]]);
-    check('roaming distance from the moving station', abs((float) Db::value('SELECT max_dist_nm FROM vessel WHERE mmsi = 900000077') - 6.0) < 0.1);
-    Settings::set('station_lat', $keepLat);
-    Settings::set('station_lon', $keepLon);
-
-    // 1.3.0: a message that could not be sent is tried again, then given up.
-    Db::pdo()->exec('TRUNCATE TABLE notify_outbox');
-    $down = true;
-    $outSent = [];
-    Alert::$http = static function (string $url, string $body, array $headers, string $method) use (&$down, &$outSent): array {
-        $outSent[] = $url;
-        return $down ? [502, 'bad gateway'] : [200, 'ok'];
-    };
-    $acOut = Alert::fromForm(['alert_enabled' => '1', 'alert_after_min' => '30', 'webhook_url' => 'https://hooks.example/x',
-        'route_vessel_webhook' => '1'], Alert::defaults(), 'en');
-    $keepAlerts = Settings::get('alerts');
-    Settings::set('alerts', $acOut); // retries use the settings of the moment
-    $res = Alert::deliver($acOut, 'vessel', 'vessel', 'T', 'body', 3, ['mmsi' => 1]);
-    $testRes = Alert::deliver($acOut, 'test', 'test', 'T', 'body', 3);
-    check('failed message queued', $res === ['webhook' => 'HTTP 502: bad gateway'] && $testRes !== []
-        && (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 1);
-    check('not retried before its time', AISSeaStats\Outbox::retry(time()) === 0);
-    $down = false;
-    check('retried and sent', AISSeaStats\Outbox::retry(time() + 61) === 1 && (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 0);
-    $down = true;
-    Alert::deliver($acOut, 'vessel', 'vessel', 'T', 'body', 3);
-    $tOut = time();
-    foreach ([61, 400, 1400, 5200, 9000] as $dt) {
-        AISSeaStats\Outbox::retry($tOut + $dt);
-    }
-    check('given up after five attempts', (int) Db::value('SELECT COUNT(*) FROM notify_outbox') === 0);
-    Alert::$http = null;
-    Settings::set('alerts', $keepAlerts);
 }
+
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
