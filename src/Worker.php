@@ -73,6 +73,11 @@ final class Worker
         } catch (\Throwable $e) {
             error_log('[aisseastats] outbox: ' . $e->getMessage());
         }
+        try {
+            Update::check($now);
+        } catch (\Throwable $e) {
+            error_log('[aisseastats] update check: ' . $e->getMessage());
+        }
         if ($now - $this->lastReceiver >= Receiver::POLL_EVERY_S - 5) {
             $this->lastReceiver = $now;
             try {

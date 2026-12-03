@@ -37,5 +37,11 @@ You should get an answer within a week.
   public downloads. lighttpd refuses the private pages there (docker/lighttpd-public.conf) and PHP refuses them again
   (Web::privatePage) from a server variable set by lighttpd for that port only, which a client cannot send. The
   receiver health is read from the address the admin gives (AIS-catcher's web API), with a 10 s timeout.
+- 1.3.1: once a day the worker reads `api.github.com/repos/Crchlnn/AISSeaStats/tags` (an anonymous GET, nothing about
+  the station is sent) to tell the admin about a new version; turned off in Admin → Station. The notice is shown
+  in the admin and, at the bottom of the statistics page, only to a logged-in admin. The language picked by a
+  visitor is kept in local storage and in the address (`?lang=`), never in a cookie; only codes of the files in
+  `lang/` are accepted. The admin and setup pages send the same security headers as the statistics page
+  (Content-Security-Policy, X-Frame-Options), checked by the smoke test.
 - Exported CSV files guard against formula injection: a text cell starting with `=`, `+`, `-` or `@` is prefixed
   with an apostrophe.

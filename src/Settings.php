@@ -32,6 +32,8 @@ final class Settings
             'public_url' => '',
             // 1.3.0: roaming station (boat, vehicle): the position sent by AIS-catcher moves the station.
             'station_roaming' => false,
+            // 1.3.1: once a day, look on GitHub for a newer version (shown to the admin only).
+            'update_check' => true,
             'admin_hash' => '',
             'ingest_token_hash' => '',
             'rules' => Rules::defaults(),

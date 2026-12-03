@@ -79,7 +79,6 @@
     if (!option) { return; }
     var lang = option.getAttribute('data-lang');
     try { localStorage.setItem(LANGUAGE_KEY, lang); } catch (e2) { /* storage unavailable */ }
-    document.cookie = 'aisseastats-language=' + encodeURIComponent(lang) + '; path=/; max-age=31536000; SameSite=Lax';
     var target = new URL(location.href);
     target.searchParams.set('lang', lang);
     location.href = target.toString();

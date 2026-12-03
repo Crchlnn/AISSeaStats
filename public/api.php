@@ -18,6 +18,7 @@ use AISSeaStats\Stats;
 use AISSeaStats\Web;
 
 const API_MAX_QUERY_S = 20;
+const PASSAGE_PAGE_SIZES = [50, 100, 500, 1000, 2000];
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Web::json(['error' => 'GET only'], 405);
@@ -191,10 +192,13 @@ function passages(int $sinceTs, array $q): array
         'furthest' => 'p.max_dist_nm IS NULL, p.max_dist_nm DESC',
         default => 'p.start_ts DESC',
     };
-    $limit = 50;
-    $page = max(0, min(200, (int) ($q['page'] ?? 0)));
+    // 1.3.1: 50 to 2,000 rows a page, any page (the explorer's row number can be typed in).
+    $limit = (int) ($q['limit'] ?? 50);
+    $limit = in_array($limit, PASSAGE_PAGE_SIZES, true) ? $limit : 50;
+    $page = max(0, min(100000, (int) ($q['page'] ?? 0)));
     $sqlWhere = implode(' AND ', $where);
     $total = (int) Db::value("SELECT COUNT(*) FROM passage p LEFT JOIN vessel v ON v.mmsi = p.mmsi WHERE {$sqlWhere}", $args);
+    $page = min($page, intdiv(max(0, $total - 1), $limit)); // past the end (fewer passages since): the last page
     $rows = Db::all("SELECT p.id, p.mmsi, v.name, v.shiptype, v.vclass, v.country, v.length_m, p.start_ts, p.end_ts,
             p.entry_zone, p.exit_zone, p.max_dist_nm, p.moved_nm, p.msgs
         FROM passage p LEFT JOIN vessel v ON v.mmsi = p.mmsi WHERE {$sqlWhere} ORDER BY {$order}, p.id DESC
@@ -425,6 +429,8 @@ function fleet(DateTimeImmutable $sinceDay, int $sinceTs): array
         'flags' => Db::all('SELECT country, COUNT(*) AS vessels FROM vessel WHERE last_seen >= ? AND country IS NOT NULL
             AND vclass NOT IN ' . INFRA . ' GROUP BY country ORDER BY vessels DESC LIMIT 12', [$sinceTs]),
         'classes' => Db::all('SELECT vclass, COUNT(*) AS vessels FROM vessel WHERE last_seen >= ? GROUP BY vclass', [$sinceTs]),
+        // 1.3.1: totals for the composition donuts (the flags beyond the first ones make "Others").
+        'flagged' => (int) Db::value('SELECT COUNT(*) FROM vessel WHERE last_seen >= ? AND country IS NOT NULL AND vclass NOT IN ' . INFRA, [$sinceTs]),
     ];
 }
 

@@ -191,6 +191,12 @@ token=$(curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | csrf)
 curl -s -c "$JAR" -b "$JAR" --data-urlencode "csrf=$token" -d action=receiver --data-urlencode "rx_url=file:///etc/passwd" "$BASE/admin.php" \
   | grep -q 'Invalid receiver setting: AIS-catcher web address' || fail "receiver address not checked"
 
+# 1.3.1: bigger passage pages; admin pages keep their security headers; a language code saved before 1.3.1 still works.
+curl -s "$BASE/api.php?q=passages&days=30&limit=2000" | grep -q '"limit":2000' || fail "passage page size"
+curl -s -D - -o /dev/null -b "$JAR" "$BASE/admin.php" | grep -qi '^content-security-policy:' || fail "admin page without its security headers"
+curl -s "$BASE/?lang=fr" | grep -q '<html lang="fr-FR"' || fail "old language code not understood"
+curl -s -D - -o /dev/null "$BASE/?lang=nl-NL" | grep -qi '^set-cookie:' && fail "language choice set a cookie"
+
 # 1.2.2: exports. Vessels, daily statistics and range are public; passages and tracks need the admin session.
 curl -s "$BASE/export.php?what=vessels&days=30" | head -1 | grep -q 'mmsi,name,callsign' || fail "vessels CSV export"
 curl -s "$BASE/export.php?what=vessels&format=json&days=30" | grep -q '"rows":\[{"mmsi":' || fail "vessels JSON export"

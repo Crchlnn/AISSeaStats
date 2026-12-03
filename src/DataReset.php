@@ -75,4 +75,30 @@ final class DataReset
         }
         return $known;
     }
+
+    /**
+     * Density cells far beyond the station's best range ever (1.3.1): left by a wrong position (kept before the checks
+     * of 1.2.2), they zoomed the density map out. Beyond the best range in any direction, plus 25 % and 2 NM.
+     * Nothing for a roaming station (no fixed range) or before any range record.
+     * @return array{limit: float|null, cells: int}
+     */
+    public static function farCells(bool $delete = false): array
+    {
+        $lat = Settings::get('station_lat');
+        $lon = Settings::get('station_lon');
+        $best = (float) Db::value('SELECT MAX(max_dist_nm) FROM range_polar');
+        if (Settings::get('station_roaming') || !is_numeric($lat) || !is_numeric($lon) || $best <= 0) {
+            return ['limit' => null, 'cells' => 0];
+        }
+        $limit = round($best * 1.25 + 2, 1);
+        $where = 'FROM traffic_cell WHERE 2 * 3440.065 * ASIN(LEAST(1, SQRT(
+                POW(SIN(RADIANS((cy + 0.5) / 100 - :lat) / 2), 2)
+                + COS(RADIANS(:lat2)) * COS(RADIANS((cy + 0.5) / 100))
+                * POW(SIN(RADIANS((cx + 0.5) / (100 * GREATEST(0.01, COS(RADIANS((cy + 0.5) / 100)))) - :lon) / 2), 2)))) > :lim';
+        $p = ['lat' => (float) $lat, 'lat2' => (float) $lat, 'lon' => (float) $lon, 'lim' => $limit];
+        if ($delete) {
+            return ['limit' => $limit, 'cells' => Db::run('DELETE ' . $where, $p)->rowCount()];
+        }
+        return ['limit' => $limit, 'cells' => (int) Db::value('SELECT COUNT(*) ' . $where, $p)];
+    }
 }

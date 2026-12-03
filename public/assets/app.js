@@ -15,17 +15,20 @@
   var VIEW_KEY = 'aisseastats-view';
   // Rows per page of the Top vessels and Regulars cards are remembered; the page itself goes back to 1 on change.
   var PAGE_SIZES = [10, 20, 50, 100];
-  var state = { range: '30', topBy: 'passages', topLimit: 10, regLimit: 10, topPage: 0, regPage: 0, charts: {}, maps: {}, fitRange: null };
+  // 1.3.1: the passage explorer goes through thousands of rows: bigger pages.
+  var PX_SIZES = [50, 100, 500, 1000, 2000];
+  var state = { range: '30', topBy: 'passages', topLimit: 10, regLimit: 10, pxLimit: 50, topPage: 0, regPage: 0, charts: {}, maps: {}, fitRange: null };
   try {
     var saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
     if (saved && RANGES[saved.range]) { state.range = saved.range; }
     if (saved && /^(passages|days|length|speed|distance)$/.test(saved.topBy || '')) { state.topBy = saved.topBy; }
     if (saved && PAGE_SIZES.indexOf(saved.topLimit) >= 0) { state.topLimit = saved.topLimit; }
     if (saved && PAGE_SIZES.indexOf(saved.regLimit) >= 0) { state.regLimit = saved.regLimit; }
+    if (saved && PX_SIZES.indexOf(saved.pxLimit) >= 0) { state.pxLimit = saved.pxLimit; }
   } catch (e) { /* storage unavailable: defaults */ }
   function saveView() {
     try {
-      localStorage.setItem(VIEW_KEY, JSON.stringify({ range: state.range, topBy: state.topBy, topLimit: state.topLimit, regLimit: state.regLimit }));
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ range: state.range, topBy: state.topBy, topLimit: state.topLimit, regLimit: state.regLimit, pxLimit: state.pxLimit }));
     } catch (e) { /* ignore */ }
   }
   function range() { return RANGES[state.range]; }
@@ -516,27 +519,43 @@
 
   // ---------- Paging (Top vessels, Regulars) ----------
   // Rows per page and previous / next; hidden while everything fits on the smallest page.
-  function renderPager(id, data, go) {
+  // sizes: page sizes offered (PAGE_SIZES by default). 1.3.1: the first row shown can be typed in, to jump to it.
+  function renderPager(id, data, go, sizes) {
     var el = $(id);
-    var total = data.total || 0, limit = data.limit || PAGE_SIZES[0], page = data.page || 0;
-    if (total <= PAGE_SIZES[0]) { el.hidden = true; el.innerHTML = ''; return; }
+    sizes = sizes || PAGE_SIZES;
+    var total = data.total || 0, limit = data.limit || sizes[0], page = data.page || 0;
+    if (total <= sizes[0]) { el.hidden = true; el.innerHTML = ''; return; }
     var last = Math.max(0, Math.ceil(total / limit) - 1);
     var a = page * limit + 1, b = Math.min(total, (page + 1) * limit);
+    var pos = t('pager.range', { a: '\u0000', b: num(b), n: num(total) }).split('\u0000');
     el.hidden = false;
-    el.innerHTML = '<div class="seg small" role="group" aria-label="' + esc(t('pager.per_page')) + '">' + PAGE_SIZES.map(function (n) {
-      return '<button type="button" data-size="' + n + '" class="' + (n === limit ? 'on' : '') + '" aria-pressed="' + (n === limit) + '">' + n + '</button>';
+    el.innerHTML = '<div class="seg small" role="group" aria-label="' + esc(t('pager.per_page')) + '">' + sizes.map(function (n) {
+      return '<button type="button" data-size="' + n + '" class="' + (n === limit ? 'on' : '') + '" aria-pressed="' + (n === limit) + '">' + num(n) + '</button>';
     }).join('') + '</div>' +
       '<div class="pager-nav"><button type="button" class="icon-btn" data-page="' + (page - 1) + '"' + (page <= 0 ? ' disabled' : '') +
       ' aria-label="' + esc(t('pager.prev')) + '">‹</button>' +
-      '<span class="pager-pos">' + esc(t('pager.range', { a: num(a), b: num(b), n: num(total) })) + '</span>' +
+      '<span class="pager-pos">' + esc(pos[0]) + '<input type="number" class="pager-jump" min="1" max="' + total + '" value="' + a + '" inputmode="numeric" aria-label="' +
+      esc(t('pager.jump')) + '" title="' + esc(t('pager.jump')) + '">' + esc(pos[1] || '') + '</span>' +
       '<button type="button" class="icon-btn" data-page="' + (page + 1) + '"' + (page >= last ? ' disabled' : '') +
       ' aria-label="' + esc(t('pager.next')) + '">›</button></div>';
-    el.onclick = function (e) {
-      var btn = e.target.closest('button');
-      if (!btn || btn.disabled) { return; }
+    var jump = el.querySelector('.pager-jump');
+    jump.style.width = (String(total).length + 3) + 'ch'; // set from script: the page's security policy refuses inline styles
+    function bringCardBack() {
       // From the bottom of a long page, bring the card's title back on screen so the new page starts in view.
       var card = el.closest('.card');
       if (card && card.getBoundingClientRect().top < parseFloat(getComputedStyle(card).scrollMarginTop || '0')) { card.scrollIntoView({ block: 'start' }); }
+    }
+    jump.addEventListener('change', function () {
+      var row = Math.round(Number(jump.value));
+      if (!isFinite(row) || row < 1) { jump.value = a; return; }
+      var pg = Math.min(last, Math.floor((Math.min(row, total) - 1) / limit));
+      if (pg !== page) { bringCardBack(); go(pg, limit); } else { jump.value = a; }
+    });
+    jump.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); jump.blur(); } });
+    el.onclick = function (e) {
+      var btn = e.target.closest('button');
+      if (!btn || btn.disabled) { return; }
+      bringCardBack();
       if (btn.hasAttribute('data-size')) {
         var n = Number(btn.getAttribute('data-size'));
         if (n !== limit) { go(Math.floor(page * limit / n), n); } // keep the first row shown on screen
@@ -634,6 +653,57 @@
       var name = countryName(f.country);
       return { kind: 'flag', value: f.country, label: name, title: flag(f.country) + ' ' + name, flag: flag(f.country), n: Number(f.vessels) };
     }));
+    renderMix(data, cats);
+  }
+
+  // ---------- Fleet composition (1.3.1): flags and types of the vessels seen over the period, as donuts ----------
+  var MIX_FLAG_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#d9a11e', '#8a63c9', '#d660a8', '#3fa7a3', '#c8463a'];
+  var MIX_OTHERS = '#9a998f', MIX_UNKNOWN = '#c9c8c0';
+  function renderMix(data, cats) {
+    var total = Object.keys(cats).reduce(function (x, k) { return x + cats[k]; }, 0);
+    $('mix-note').textContent = total ? t('mix.note', { n: num(total), period: periodLabel() }) : '';
+    var flags = data.flags.slice(0, 8).map(function (f, i) {
+      var name = countryName(f.country);
+      return { label: flag(f.country) + ' ' + name, n: Number(f.vessels), color: MIX_FLAG_COLORS[i], list: { by: 'flag', value: f.country }, title: flag(f.country) + ' ' + name };
+    });
+    var shown = flags.reduce(function (x, f) { return x + f.n; }, 0);
+    var flagged = data.flagged != null ? Number(data.flagged) : shown;
+    if (flagged - shown > 0) { flags.push({ label: t('mix.others'), n: flagged - shown, color: MIX_OTHERS }); }
+    if (total - flagged > 0) { flags.push({ label: t('mix.no_flag'), n: total - flagged, color: MIX_UNKNOWN }); }
+    var types = Object.keys(cats).map(function (k) {
+      return { label: t('type.' + k), n: cats[k], color: TYPE_COLORS[k] || TYPE_COLORS.other, list: { by: 'type', value: k }, title: t('type.' + k) };
+    }).sort(function (a, b) { return b.n - a.n; });
+    donut('chart-mix-flags', flags);
+    donut('chart-mix-types', types);
+  }
+  function donut(id, rows) {
+    var sum = rows.reduce(function (x, r) { return x + r.n; }, 0);
+    makeChart(id, {
+      type: 'doughnut',
+      data: {
+        labels: rows.map(function (r) { return r.label; }),
+        datasets: [{ data: rows.map(function (r) { return r.n; }), backgroundColor: rows.map(function (r) { return r.color; }),
+          borderColor: css('--surface'), borderWidth: 2, hoverOffset: 6 }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, cutout: '58%',
+        plugins: {
+          legend: { position: window.innerWidth < 600 ? 'bottom' : 'right', labels: { boxWidth: 10, boxHeight: 10, padding: 6, font: { size: 11 } } },
+          tooltip: { callbacks: { label: function (c) {
+            return ' ' + c.label + ': ' + num(c.raw) + ' (' + Math.round(c.raw * 100 / (sum || 1)) + NB + '%)';
+          } } }
+        },
+        // A slice opens the list of its vessels, like the bars of the Fleet card ("Others" has no list).
+        onClick: function (e, els) {
+          var r = els.length ? rows[els[0].index] : null;
+          if (r && r.list) { showList({ by: r.list.by, value: r.list.value, days: range().days }, r.title); }
+        },
+        onHover: function (e, els) {
+          var r = els.length ? rows[els[0].index] : null;
+          e.native.target.style.cursor = r && r.list ? 'pointer' : 'default';
+        }
+      }
+    });
   }
 
   // ---------- Traffic density (heatmap of tracks) ----------
@@ -688,6 +758,27 @@
       return heatRedraw.apply(this, arguments);
     };
   }
+  function distNm(a, b) {
+    var r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // 1.3.1: the cells framed. A few cells far away (a wrong position kept before the checks of 1.2.2) zoomed the
+  // map out to a whole sea: cells beyond the station's best range ever (+25 %) are left out, then those beyond
+  // 1.5 × the distance of the nearest 95 %. A roaming station has no fixed range: all cells are framed.
+  function densityFrame(cells, st) {
+    var pts = cells.map(function (c) { return [c[0], c[1]]; });
+    if (!st || cfg.station.roaming || pts.length < 5) { return pts; }
+    var best = last.polar && last.polar.all ? Math.max.apply(null, last.polar.all.map(Number)) : 0;
+    var d = pts.map(function (p) { return distNm(st, p); });
+    if (best > 0) {
+      var keep = pts.filter(function (p, i) { return d[i] <= best * 1.25 + 2; });
+      if (keep.length) { d = d.filter(function (x) { return x <= best * 1.25 + 2; }); pts = keep; }
+    }
+    var sorted = d.slice().sort(function (x, y) { return x - y; });
+    var limit = Math.max(sorted[Math.floor(0.95 * (sorted.length - 1))] * 1.5, 5);
+    return pts.filter(function (p, i) { return d[i] <= limit; });
+  }
   function renderDensity(data) {
     var el = $('density-map');
     if (typeof L.heatLayer !== 'function') { return; }
@@ -724,7 +815,7 @@
       state.densityRange = state.range;
       map.invalidateSize(); // the card may have just been laid out: frame with the real map size
       // Frame the busiest areas (the first 2,000, sorted by the server), not the odd far-away cell.
-      var b = cells.slice(0, 2000).map(function (c) { return [c[0], c[1]]; });
+      var b = densityFrame(cells.slice(0, 2000), st);
       if (st) { b.push(st); }
       if (!cells.length && st && last.polar && last.polar.period) { b = b.concat(rangeOutline(st, last.polar.period)); }
       if (b.length > 1) { map.fitBounds(b, { padding: [16, 16], maxZoom: 11 }); } else if (st) { map.setView(st, 9); } else { map.setView([48.5, 3], 5); }
@@ -932,7 +1023,7 @@
   }
 
   // ---------- Vessel dialog ----------
-  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12 3 6 3 0 0 0 1" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
+  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
 
   function openVessel(mmsi) {
     var dlg = $('vessel-dialog');
@@ -1533,6 +1624,7 @@
     var glab = svgEl('g', { class: 'const-labels', 'aria-hidden': 'true' });
     Array.prototype.forEach.call(gn.querySelectorAll('text.const-label'), function (el) { glab.appendChild(el); });
     svg.appendChild(glab);
+    box.appendChild(svg);
     // Second pass with the real text widths: shorten any label still running past the edge of the drawing.
     Array.prototype.forEach.call(svg.querySelectorAll('text.const-label'), function (el) {
       var full = el.textContent, len = full.length;
@@ -1794,7 +1886,7 @@
       history.replaceState(null, '', location.pathname + location.search + (name === 'stats' ? '' : '#' + name));
     }
     if (name === 'stats') {
-      // Maps and charts drawn while hidden have no size yet.
+      // Maps and charts drawn while hidden have no size: give them their place again.
       Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
       Object.keys(state.charts).forEach(function (k) { if (state.charts[k] && state.charts[k].resize) { state.charts[k].resize(); } });
       if (state.pendingDensity) { renderDensity(state.pendingDensity); }
@@ -1827,7 +1919,7 @@
   // ---------- Passage explorer (1.3.0) ----------
   var pxState = { page: 0, id: null, map: null, flagsKnown: '', zonesKnown: '' };
   function pxParams() {
-    var f = $('px-filters'), p = { days: range().days, page: pxState.page };
+    var f = $('px-filters'), p = { days: range().days, page: pxState.page, limit: state.pxLimit };
     ['type', 'flag', 'zone', 'min', 'sort'].forEach(function (k) { if (f.elements[k].value) { p[k] = f.elements[k].value; } });
     return p;
   }
@@ -1869,10 +1961,9 @@
     }
     // Colours set from script: the page's security policy refuses inline style attributes.
     Array.prototype.forEach.call(tb.querySelectorAll('.type-dot'), function (dot) { dot.style.background = dot.getAttribute('data-color'); });
-    // The shared pager offers page sizes; this list keeps 50 rows a page, so its size buttons are left out.
-    renderPager('px-pager', { total: d.total, limit: d.limit, page: d.page }, function (pg) { pxState.page = pg; loadPassages(); });
-    var seg = $('px-pager').querySelector('.seg');
-    if (seg) { seg.remove(); }
+    renderPager('px-pager', { total: d.total, limit: d.limit, page: d.page }, function (pg, limit) {
+      pxState.page = pg; state.pxLimit = limit; saveView(); loadPassages();
+    }, PX_SIZES);
   }
   $('px-filters').addEventListener('change', function () { pxState.page = 0; loadPassages(); });
   function pickPassage(id) {
@@ -1889,7 +1980,7 @@
         '<dt>' + esc(t('px.furthest')) + '</dt><dd>' + esc(nm(p.max_dist_nm)) + '</dd>' +
         '<dt>' + esc(t('px.moved')) + '</dt><dd>' + esc(nm(p.moved_nm)) + '</dd>' +
         '<dt>' + esc(t('px.msgs')) + '</dt><dd>' + esc(num(p.msgs)) + '</dd></dl>' +
-        (p.track.length > 1 ? '<div class="vd-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
+        (p.track.length > 1 ? '<div class="map px-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
       if (pxState.map) { pxState.map.remove(); pxState.map = null; }
       if (p.track.length > 1) {
         var map = pxState.map = baseMap($('px-map'), { zoomControl: true });
@@ -1943,7 +2034,9 @@
         [t('hx.clip'), rx.clip == null ? '–' : esc(nf1.format(rx.clip) + NB + '%')],
         [t('hx.ppm'), rx.ppm == null ? '–' : esc((rx.ppm > 0 ? '+' : '') + nf1.format(rx.ppm) + NB + 'ppm')]
       ];
-      html = warn + '<div class="rx-tiles">' + tiles.map(function (x) { return '<div><span class="muted small">' + esc(x[0]) + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>';
+      // 1.3.1: AIS-catcher gives the channel share and the noise floor only when messages came in the last minute.
+      var quiet = !rx.error && !rx.stale && rx.msgs === 0 ? '<p class="muted small">' + esc(t('hx.quiet')) + '</p>' : '';
+      html = warn + quiet + '<div class="rx-tiles">' + tiles.map(function (x) { return '<div><span class="muted small">' + esc(x[0]) + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>';
       var checks = CHECKS.filter(function (k) { return rx.checks && rx.checks[k]; });
       if (checks.length) {
         html += '<ul class="rx-checks">' + checks.map(function (k) {

@@ -5,6 +5,7 @@ require __DIR__ . '/../src/bootstrap.php';
 
 use AISSeaStats\I18n;
 use AISSeaStats\Settings;
+use AISSeaStats\Update;
 use AISSeaStats\Web;
 
 use const AISSeaStats\VERSION;
@@ -19,20 +20,7 @@ try {
 $isAdmin = Web::hasSessionCookie() && Web::isAdmin();
 Web::headers();
 
-$languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : (string) ($_COOKIE['aisseastats-language'] ?? '');
-if ($languageOverride === 'auto') {
-    I18n::setLang(I18n::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
-} elseif (I18n::isLang($languageOverride)) {
-    I18n::setLang($languageOverride);
-}
-
-$configuredLanguage = (string) Settings::get('lang');
-if (!I18n::isLang($configuredLanguage)) {
-    $configuredLanguage = 'auto';
-}
-$languagePreference = $languageOverride === 'auto' || I18n::isLang($languageOverride)
-    ? $languageOverride
-    : $configuredLanguage;
+$languagePreference = I18n::fromRequest();
 
 $cfg = [
     'lang' => I18n::lang(),
@@ -42,6 +30,7 @@ $cfg = [
     'languagePreference' => $languagePreference,
     'station' => [
         'name' => Settings::get('station_name'),
+        'roaming' => (bool) Settings::get('station_roaming'),
         'lat' => Settings::publicStation()['lat'],
         'lon' => Settings::publicStation()['lon'],
     ],
@@ -51,7 +40,7 @@ $cfg = [
     'version' => VERSION,
     'isAdmin' => $isAdmin,
 ];
-$t = static fn (string $k): string => Web::e(I18n::t($k));
+$t = static fn (string $k, array $v = []): string => Web::e(I18n::t($k, $v));
 ?>
 <!doctype html>
 <html lang="<?= Web::e(I18n::lang()) ?>">
@@ -129,6 +118,20 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
     </div>
     <div class="chart-wrap tall"><canvas id="chart-counts" role="img" aria-label="<?= $t('counts.title') ?>"></canvas></div>
     <p class="small prop-events" id="counts-events" hidden></p>
+  </section>
+
+  <section class="card" id="mix-card">
+    <div class="card-head">
+      <h2><?= $t('mix.title') ?></h2>
+      <span class="muted small" id="mix-note"></span>
+    </div>
+    <div class="mix">
+      <figure><figcaption><?= $t('fleet.flags') ?></figcaption>
+        <div class="chart-wrap donut"><canvas id="chart-mix-flags" role="img" aria-label="<?= $t('fleet.flags') ?>"></canvas></div></figure>
+      <figure><figcaption><?= $t('fleet.types') ?></figcaption>
+        <div class="chart-wrap donut"><canvas id="chart-mix-types" role="img" aria-label="<?= $t('fleet.types') ?>"></canvas></div></figure>
+    </div>
+    <p class="muted small"><?= $t('mix.hint') ?></p>
   </section>
 
   <section class="card">
@@ -344,6 +347,9 @@ $t = static fn (string $k): string => Web::e(I18n::t($k));
     (<a data-export="daily" data-format="json" href="export.php?what=daily&amp;format=json&amp;days=30" download>JSON</a>) ·
     <a data-export="range" href="export.php?what=range&amp;days=30" download><?= $t('export.range') ?></a></span>
   <span>AISSeaStats <?= Web::e(VERSION) ?> · GPLv3</span>
+  <?php if ($isAdmin && ($newVersion = Update::available()) !== null): ?>
+  <a class="update-note" href="admin.php#health"><?= $t('footer.update', ['v' => $newVersion]) ?></a>
+  <?php endif; ?>
   <span><?= $t('footer.data') ?></span>
   <a href="https://github.com/Crchlnn/AISSeaStats" rel="noopener">GitHub</a>
 </footer>

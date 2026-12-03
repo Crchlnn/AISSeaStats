@@ -55,6 +55,36 @@ final class I18n
     }
 
     /**
+     * The offered language for a code, or null. 1.3.1: the files gained their region ("fr" became "fr-FR",
+     * "en" became "en-GB"), so a code saved before (settings, alert settings) still finds its language:
+     * an exact match first, then the same language (English: the reference one).
+     */
+    public static function code(string $code): ?string
+    {
+        if (self::isLang($code)) {
+            return $code;
+        }
+        if (!preg_match('/^[a-zA-Z]{2,3}([-_][a-zA-Z]{2})?$/', $code)) {
+            return null;
+        }
+        $byLower = array_change_key_case(array_combine(array_keys(self::languages()), array_keys(self::languages())) ?: []);
+        $lower = strtolower(str_replace('_', '-', $code));
+        if (isset($byLower[$lower])) {
+            return $byLower[$lower];
+        }
+        $primary = explode('-', $lower)[0];
+        if (strtolower(explode('-', self::BASE)[0]) === $primary) {
+            return self::BASE;
+        }
+        foreach (array_keys(self::languages()) as $c) {
+            if (strtolower(explode('-', $c)[0]) === $primary) {
+                return $c;
+            }
+        }
+        return null;
+    }
+
+    /**
      * The language of a browser's Accept-Language header, among those offered: an exact match first ("pt-BR"),
      * then the same language ("pt" or "pt-PT" for a "pt-BR" file, "fr-BE" for "fr"); English otherwise.
      */
@@ -93,9 +123,7 @@ final class I18n
             $pref = (string) Settings::get('lang');
         } catch (\Throwable) {
         }
-        if (!self::isLang($pref)) {
-            $pref = self::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
-        }
+        $pref = self::code($pref) ?? self::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
         self::$lang = $pref;
         return $pref;
     }
@@ -103,7 +131,8 @@ final class I18n
     /** Force a language (background jobs have no browser to ask). */
     public static function setLang(string $lang): void
     {
-        if (self::isLang($lang) && $lang !== self::$lang) {
+        $lang = self::code($lang) ?? '';
+        if ($lang !== '' && $lang !== self::$lang) {
             self::$lang = $lang;
             self::$dict = [];
         }
@@ -132,6 +161,30 @@ final class I18n
             }
         }
         return self::$dict;
+    }
+
+    /**
+     * The language of this page view (1.3.1): ?lang= when the visitor chose one in the language menu
+     * ("auto": the browser's), otherwise the configured one. Returns what the menu shows as chosen.
+     */
+    public static function fromRequest(): string
+    {
+        $asked = isset($_GET['lang']) && is_string($_GET['lang']) ? $_GET['lang'] : '';
+        if ($asked === 'auto') {
+            self::setLang(self::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
+            return 'auto';
+        }
+        $code = $asked !== '' ? self::code($asked) : null;
+        if ($code !== null) {
+            self::setLang($code);
+            return $code;
+        }
+        $configured = 'auto';
+        try {
+            $configured = (string) Settings::get('lang');
+        } catch (\Throwable) {
+        }
+        return self::code($configured) ?? 'auto';
     }
 
     /** Locale for numbers and dates (BCP 47). */

@@ -163,6 +163,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 8px; display: grid;
 .chart-wrap { position: relative; height: 220px; }
 .chart-wrap.tall { height: 280px; }
 .chart-wrap.square { height: 360px; }
+.chart-wrap.donut { height: 250px; }
+.mix { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mix figure { margin: 0; min-width: 0; }
+.mix figcaption { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 760px) { .mix { grid-template-columns: 1fr; } .chart-wrap.donut { height: 320px; } }
 
 /* Routes */
 .routes { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; }
@@ -207,6 +212,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 8px; display: grid;
 .pager-nav .icon-btn { width: 32px; height: 32px; font-size: 18px; line-height: 1; }
 .pager-nav .icon-btn:disabled { opacity: .35; cursor: default; }
 .pager-pos { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 9ch; text-align: center; }
+.pager-jump { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 4px; text-align: right; -moz-appearance: textfield; appearance: textfield; }
+.pager-jump::-webkit-outer-spin-button, .pager-jump::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 /* Bar vessel list: band filters and sort (1.1.2). */
 .ld-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
 .ld-tools .band-legend { margin: 0; gap: 4px 6px; }
@@ -244,6 +251,7 @@ button.chip-filter.off { opacity: .6; }
 /* Footer */
 .footer { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; padding: 24px 16px 32px; }
 .footer .exports { flex-basis: 100%; text-align: center; }
+.footer .update-note { color: var(--warning); font-weight: 600; }
 .export-form { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-end; }
 .export-form .field { min-width: 0; }
 
@@ -305,6 +313,9 @@ details.import[open] summary { margin-bottom: 8px; }
 .notice.ok { border-color: var(--good); }
 .notice.err { border-color: var(--critical); }
 .notice.warn { border-color: var(--warning); }
+div.notice { margin: 14px 0; }
+.notice p { margin: 0; }
+.notice p + p { margin-top: 4px; }
 pre.cmd {
   white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 12px; border-radius: 8px;
   border: 1px solid var(--border); font-size: 13px; font-family: ui-monospace, Menlo, monospace; margin: 8px 0;

@@ -2,6 +2,28 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.3.1 — 03/12/2026
+
+Sept langues, composition de la flotte, pages de passages plus grandes, avis de nouvelle version, et les corrections demandées par les testeurs.
+
+Nouveautés
+- Sept langues : catalan, anglais (GB et US), espagnol, français, néerlandais et portugais du Brésil, avec un menu à drapeau en haut de chaque page pour en choisir une. Contribution de @kx1t (PR #7), merci ! Le choix du visiteur est gardé dans le navigateur (stockage local) et dans l'adresse (`?lang=`), jamais dans un cookie
+- Composition de la flotte : deux anneaux sous le graphique des navires, pavillons (les 8 plus vus, autres, inconnu) et types des navires vus sur la période ; une part liste ses navires
+- Explorateur de passages : 50, 100, 500, 1 000 ou 2 000 lignes par page, mémorisé ; dans toutes les listes à pages, le numéro de la première ligne affichée peut être saisi pour y aller
+- Avis de nouvelle version : une fois par jour, le worker lit les étiquettes de version sur GitHub (anonyme, rien n'est envoyé) ; la carte d'état de l'admin et, pour l'admin connecté seulement, le bas de la page des statistiques signalent une version plus récente. Désactivable dans Admin → Station
+- Admin → Données : les cases de densité très au-delà de la meilleure portée de la station (positions fausses gardées avant la 1.2.2) sont comptées et peuvent être supprimées
+- Admin → Récepteur : la raison pour laquelle AIS-catcher n'a pas pu être lu, dans la langue de l'admin (clé absente ou fausse, port du panneau de contrôle, API désactivée ou AIS-catcher trop ancien, adresse injoignable, autre service), et un pas à pas avec captures dans le README
+- Santé de la station : « Aucun message dans la dernière minute » au lieu de tirets quand AIS-catcher n'a rien reçu pendant la dernière minute
+
+Corrections
+- Carte de densité : plus dézoomée sur toute une mer par quelques cases lointaines erronées ; cadrée sur les cases dans la meilleure portée de la station (toutes les cases pour une station mobile)
+- Admin : après un enregistrement, la page revient sur la carte enregistrée, avec son message dans la carte, au lieu du haut de la page
+- Issues de la PR #7, avant publication : les pages admin et d'installation gardent leurs en-têtes de sécurité (Content-Security-Policy) ; la constellation s'affiche de nouveau ; silhouette de navire et carte des passages rétablies ; 25 tests rétablis ; les codes de langue enregistrés avant la 1.3.1 (`fr`, `en`, dans les réglages et ceux des alertes) sont lus comme `fr-FR` et `en-GB`, pour que les stations gardent leur langue
+- Les messages des formulaires de l'admin et de l'installation suivent la langue choisie dans le menu
+- Documentation : `/api/v1/health` d'AIS-catcher demande la v0.71 compilée le 27 novembre 2026 ou après (la 1.3.0 disait « 0.71 ou plus récent »)
+
+Base de données : aucun changement.
+
 ## 1.3.0 — 02/12/2026
 
 Trois onglets, un explorateur de passages, la santé de la station, un port public, une langue par fichier, les stations mobiles.

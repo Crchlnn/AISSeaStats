@@ -10,21 +10,9 @@ final class Page
     {
         // Start the session before any output, or the session cookie is never sent
         // (PHP images ship with output_buffering = 0) and every form fails its CSRF check.
-        // Web::session();
-        // Web::headers();
-        $languageOverride = isset($_GET['lang']) ? (string) $_GET['lang'] : (string) ($_COOKIE['aisseastats-language'] ?? '');
-        if ($languageOverride === 'auto') {
-            I18n::setLang(I18n::fromAcceptLanguage((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '')));
-        } elseif (I18n::isLang($languageOverride)) {
-            I18n::setLang($languageOverride);
-        }
-        $configuredLanguage = (string) Settings::get('lang');
-        if (!I18n::isLang($configuredLanguage)) {
-            $configuredLanguage = 'auto';
-        }
-        $languagePreference = $languageOverride === 'auto' || I18n::isLang($languageOverride)
-            ? $languageOverride
-            : $configuredLanguage;
+        Web::session();
+        Web::headers();
+        $languagePreference = I18n::fromRequest();
 
         $lang = Web::e(I18n::lang());
         $languageCfg = json_encode([

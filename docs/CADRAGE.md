@@ -128,7 +128,7 @@ AISSeaStats/
 ├── sql/migrations/    # appliquées automatiquement au démarrage
 ├── bin/               # routes.php, rollup.php, purge.php, migrate.php
 ├── docker/            # Dockerfile, lighttpd.conf, php-fpm, crontab
-├── lang/              # fr.json, en.json
+├── lang/              # one file per language (en-GB.json, fr-FR.json…)
 ├── tests/             # PHPUnit + fixtures JSON anonymisées
 ├── docs/
 ├── docker-compose.yml · .env.example

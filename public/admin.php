@@ -26,8 +26,11 @@ use AISSeaStats\PortNames;
 use AISSeaStats\Receiver;
 use AISSeaStats\Rules;
 use AISSeaStats\Settings;
+use AISSeaStats\Update;
 use AISSeaStats\Web;
 use AISSeaStats\Worker;
+
+use const AISSeaStats\VERSION;
 
 try {
     Web::requireSetup();
@@ -35,6 +38,7 @@ try {
     http_response_code(503);
     exit('Database unavailable. Check that the "db" container is running.');
 }
+I18n::fromRequest(); // 1.3.1: the language picked in the menu, for the messages of the forms too
 Web::session();
 $t = static fn (string $k, array $v = []): string => Web::e(I18n::t($k, $v));
 $flash = [];
@@ -43,6 +47,7 @@ $alertTest = null;
 $alertDraft = null;
 $mqttTest = null;
 $rxTest = null;
+$rxKind = '';
 $mqttDraft = null;
 $notifyTest = null;
 $action = (string) ($_POST['action'] ?? '');
@@ -145,13 +150,18 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 Settings::set('station_lat', round((float) $lat, 6));
                 Settings::set('station_lon', round((float) $lon, 6));
                 Settings::set('timezone', $tz);
-                Settings::set('lang', I18n::isLang((string) ($_POST['lang'] ?? '')) ? (string) $_POST['lang'] : 'auto');
+                Settings::set('lang', I18n::code((string) ($_POST['lang'] ?? '')) ?? 'auto');
                 Settings::set('max_range_nm', max(5, min(3000, (int) ($_POST['max_range_nm'] ?? 1500))));
                 Settings::set('passage_gap_min', max(15, min(1440, (int) ($_POST['passage_gap_min'] ?? 120))));
                 Settings::set('position_retention_days', max(1, min(365, (int) ($_POST['position_retention_days'] ?? 30))));
                 Settings::set('enrich_enabled', isset($_POST['enrich_enabled']));
                 Settings::set('public_position_round', isset($_POST['public_position_round']));
                 Settings::set('station_roaming', isset($_POST['station_roaming']));
+                $updateWas = Update::enabled();
+                Settings::set('update_check', isset($_POST['update_check']));
+                if (!$updateWas && Update::enabled()) {
+                    Settings::set('update_info', null); // turned on: look at the next worker minute
+                }
                 Settings::set('map_tiles', $tiles);
                 Settings::set('map_attribution', mb_substr(strip_tags((string) ($_POST['map_attribution'] ?? '')), 0, 200));
                 Settings::set('public_url', $publicUrl);
@@ -323,6 +333,7 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     // Saved and read at once, so that the admin sees whether AIS-catcher answers.
                     $snap = Receiver::poll(time(), $rc);
                     $rxTest = ($snap['error'] ?? null) === null ? '' : (string) $snap['error'];
+                    $rxKind = (string) ($snap['error_kind'] ?? '');
                 }
                 break;
 
@@ -385,6 +396,11 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             case 'debug_log_delete':
                 DebugLog::delete((string) ($_POST['file'] ?? ''));
                 $flash[] = ['ok', I18n::t('admin.debuglog_deleted')];
+                break;
+
+            case 'density_far':
+                $far = DataReset::farCells(true);
+                $flash[] = ['ok', I18n::t('admin.far_done', ['n' => I18n::num($far['cells'])])];
                 break;
 
             case 'reset_data':
@@ -459,6 +475,7 @@ $photos = Db::all('SELECT p.mmsi, p.credit, p.uploaded_at, p.width, p.height, LE
                    FROM vessel_photo p LEFT JOIN vessel v ON v.mmsi = p.mmsi ORDER BY p.uploaded_at DESC LIMIT 200');
 $photoMmsi = preg_match('/^\d{1,9}$/', (string) ($_GET['photo_mmsi'] ?? '')) ? (string) $_GET['photo_mmsi'] : '';
 $s = Settings::all();
+$s['lang'] = I18n::code((string) $s['lang']) ?? 'auto'; // "fr" saved before 1.3.1 is "fr-FR"
 $ac = $alertDraft ?? Alert::config();
 $mc = $mqttDraft ?? MqttPublisher::config();
 $ms = Settings::get('mqtt_status');
@@ -483,15 +500,23 @@ $alertFlash = $action === 'alerts' ? $flash : [];
 $mqttFlash = $action === 'mqtt' ? $flash : [];
 $notifyFlash = $action === 'notify' ? $flash : [];
 $debugFlash = str_starts_with($action, 'debug_') ? $flash : [];
+// 1.3.1: the other forms also return to their card (admin.js); their messages are moved into it there.
+echo '<div id="flash">';
 foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_with($action, 'debug_') ? [] : $flash as [$k, $m]) {
     echo '<p class="notice ' . $k . '">' . Web::e($m) . '</p>';
 }
+echo '</div>';
 ?>
-<section class="card">
+<section class="card" id="health">
   <div class="card-head">
     <h2><?= $t('admin.health') ?></h2>
     <form method="post"><?= $form('logout') ?><button class="btn secondary" type="submit"><?= $t('admin.logout') ?></button></form>
   </div>
+  <?php if (($newVersion = Update::available()) !== null): ?>
+    <p class="notice warn"><?= $t('admin.update_available', ['v' => $newVersion, 'c' => VERSION]) ?>
+      <a href="<?= Web::e(Update::RELEASES) ?>" rel="noopener"><?= $t('admin.update_whatsnew') ?></a><br>
+      <code>docker compose pull &amp;&amp; docker compose up -d</code></p>
+  <?php endif; ?>
   <div class="health">
     <div><?= $t('admin.last_batch') ?><b><?= Web::e($lastBatch ? $ago((int) $lastBatch['ts']) : I18n::t('admin.never')) ?></b></div>
     <div><?= $t('admin.batches_hour') ?><b><?= (int) $hour['batches'] ?></b></div>
@@ -516,7 +541,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
   <?php endif; ?>
 </section>
 
-<section class="card">
+<section class="card" id="ingest">
   <h2><?= $t('admin.ingest') ?></h2>
   <?php if ($newToken !== null): ?>
     <p class="notice ok"><?= $t('setup.done.token_once') ?></p>
@@ -529,7 +554,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <button class="btn secondary" type="submit"><?= $t('admin.token_btn') ?></button></form>
 </section>
 
-<section class="card">
+<section class="card" id="station">
   <h2><?= $t('admin.station') ?></h2>
   <form method="post"><?= $form('settings') ?>
     <div class="field"><label for="station_name"><?= $t('setup.station_name') ?></label>
@@ -544,6 +569,8 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
     <p class="help muted small"><?= $t('admin.position_round_help') ?></p>
     <label class="check"><input type="checkbox" name="station_roaming"<?= Settings::get('station_roaming') ? ' checked' : '' ?>> <?= $t('admin.roaming') ?></label>
     <p class="help muted small"><?= $t('admin.roaming_help') ?></p>
+    <label class="check"><input type="checkbox" name="update_check"<?= Update::enabled() ? ' checked' : '' ?>> <?= $t('admin.update_check') ?></label>
+    <p class="help muted small"><?= $t('admin.update_check_help') ?></p>
     <div class="row">
       <div class="field"><label for="timezone"><?= $t('setup.timezone') ?></label>
         <select id="timezone" name="timezone"><?php foreach (Page::timezones() as $tz): ?>
@@ -594,10 +621,17 @@ $rxInfo = Settings::get('receiver_info');
     ]))) ?></p>
   <?php endif; ?>
   <p class="muted small"><?= $t('admin.rx_help') ?></p>
-  <?php if ($rxTest !== null): ?>
-    <p class="notice <?= $rxTest === '' ? 'ok' : 'err' ?>"><?= $rxTest === '' ? $t('admin.rx_ok') : Web::e($rxTest) ?></p>
-  <?php elseif (is_array($rxSnap) && ($rxSnap['error'] ?? null) !== null && $rxCfg['url'] !== ''): ?>
-    <p class="notice err"><?= Web::e((string) $rxSnap['error']) ?></p>
+  <?php
+  // 1.3.1: the cause in the admin's language, with what AIS-catcher answered underneath.
+  $rxErr = $rxTest ?? (is_array($rxSnap) && ($rxSnap['error'] ?? null) !== null && $rxCfg['url'] !== '' ? (string) $rxSnap['error'] : null);
+  $rxErrKind = $rxTest !== null ? $rxKind : (string) (is_array($rxSnap) ? ($rxSnap['error_kind'] ?? '') : '');
+  ?>
+  <?php if ($rxErr === ''): ?>
+    <p class="notice ok"><?= $t('admin.rx_ok') ?></p>
+  <?php elseif ($rxErr !== null): ?>
+    <div class="notice err"><?php if (in_array($rxErrKind, ['key_needed', 'key_refused', 'no_api', 'unreachable', 'not_health'], true)): ?>
+      <p><?= $t('admin.rx_e_' . $rxErrKind) ?></p><p class="small muted"><?= Web::e($rxErr) ?></p>
+    <?php else: ?><?= Web::e($rxErr) ?><?php endif; ?></div>
   <?php endif; ?>
   <form method="post"><?= $form('receiver') ?>
     <div class="row">
@@ -851,7 +885,7 @@ $rxInfo = Settings::get('receiver_info');
   <?php endif; ?>
 </section>
 
-<section class="card">
+<section class="card" id="rules">
   <h2><?= $t('admin.rules') ?></h2>
   <p class="muted small"><?= $t('admin.rules_help') ?></p>
   <form method="post"><?= $form('rules') ?>
@@ -883,7 +917,7 @@ $rxInfo = Settings::get('receiver_info');
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="zones">
   <h2><?= $t('admin.zones') ?></h2>
   <p class="muted small"><?= $t('admin.zones_help') ?></p>
   <div id="zone-map" class="zone-map"
@@ -980,7 +1014,7 @@ $rxInfo = Settings::get('receiver_info');
   <?php endif; ?>
 </section>
 
-<section class="card">
+<section class="card" id="password">
   <h2><?= $t('admin.password') ?></h2>
   <form method="post"><?= $form('password') ?>
     <input type="text" name="username" value="admin" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true" readonly>
@@ -1090,7 +1124,7 @@ $rxInfo = Settings::get('receiver_info');
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="data">
   <h2><?= $t('admin.data') ?></h2>
   <form method="post" class="confirm" data-confirm="<?= $t('admin.delete_mmsi_confirm') ?>"><?= $form('delete_mmsi') ?>
     <div class="row">
@@ -1099,6 +1133,12 @@ $rxInfo = Settings::get('receiver_info');
     </div>
     <p><button class="btn danger" type="submit"><?= $t('admin.delete') ?></button></p>
   </form>
+  <?php $far = DataReset::farCells(); if ($far['cells'] > 0): ?>
+  <form method="post"><?= $form('density_far') ?>
+    <p class="small"><?= Web::e(I18n::t('admin.far_cells', ['n' => I18n::num($far['cells']), 'd' => I18n::num((float) $far['limit'], 0)])) ?></p>
+    <p><button class="btn secondary" type="submit"><?= $t('admin.far_btn') ?></button></p>
+  </form>
+  <?php endif; ?>
   <form method="post" class="confirm" data-confirm="<?= $t('admin.reset_confirm') ?>"><?= $form('reset_data') ?>
     <div class="field"><label for="confirm"><?= $t('admin.reset') ?></label><input id="confirm" name="confirm" placeholder="RESET" required>
       <span class="help"><?= $t('admin.reset_help') ?></span></div>

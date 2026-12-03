@@ -353,7 +353,7 @@ final class Alert
         $cfg = self::defaults();
         $cfg['enabled'] = isset($p['alert_enabled']);
         $cfg['after_min'] = max(5, min(1440, (int) ($p['alert_after_min'] ?? 30)));
-        $cfg['lang'] = I18n::isLang($lang) ? $lang : 'auto';
+        $cfg['lang'] = I18n::code($lang) ?? 'auto';
 
         $cfg['ntfy']['url'] = rtrim($str('ntfy_url') ?: 'https://ntfy.sh', '/');
         $cfg['ntfy']['topic'] = $str('ntfy_topic', 64);

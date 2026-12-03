@@ -60,27 +60,37 @@ final class Receiver
         }
         $old = Settings::get('receiver_health');
         $old = is_array($old) ? $old : [];
+        $kind = 'http';
         try {
             $headers = ['Accept: application/json'];
             if ($cfg['key'] !== '') {
                 $headers[] = 'Authorization: Bearer ' . $cfg['key'];
             }
+            $kind = 'unreachable';
             [$code, $body] = Alert::http($cfg['url'] . '/api/v1/health', '', $headers, 'GET');
+            // 1.3.1: a cause the admin can act on, shown in their language (admin.rx_e_<kind>).
             if ($code === 401 || $code === 403) {
-                throw new \RuntimeException('HTTP ' . $code . ': AIS-catcher asks for an API key');
+                $kind = $cfg['key'] === '' ? 'key_needed' : 'key_refused';
+                throw new \RuntimeException('HTTP ' . $code . ($cfg['key'] === '' ? ': AIS-catcher asks for an API key' : ': AIS-catcher refused the API key')
+                    . ' (or this is the control panel port, -E, and not the web interface)');
             }
             if ($code === 404) {
-                throw new \RuntimeException('HTTP 404: no /api/v1/health here (AIS-catcher 0.71 or later, web interface on)');
+                $kind = 'no_api';
+                throw new \RuntimeException('HTTP 404: no /api/v1/health here (API (v1) off in AIS-catcher, or a build older than 27 Nov 2026)');
             }
             // 503 is AIS-catcher's answer when nothing receives: still a health report.
             if ($code !== 200 && $code !== 503) {
+                $kind = 'http';
                 throw new \RuntimeException('HTTP ' . $code);
             }
+            $kind = 'not_health';
             $snap = self::parse((string) $body, $cfg['station'], $now);
+            $kind = 'http';
             self::store($snap, $now);
         } catch (\Throwable $e) {
             $snap = $old;
             $snap['error'] = mb_substr($e->getMessage(), 0, 200);
+            $snap['error_kind'] = $kind;
             $snap['error_ts'] = $now;
         }
         Settings::set('receiver_health', $snap);

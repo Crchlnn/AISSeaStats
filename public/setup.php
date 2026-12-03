@@ -33,6 +33,7 @@ try {
     exit('Database unavailable. Check that the "db" container is running.');
 }
 
+I18n::fromRequest(); // 1.3.1: the language picked in the menu, for the messages of the forms too
 $t = static fn (string $k, array $v = []): string => Web::e(I18n::t($k, $v));
 Web::session();
 Web::csrfToken();
@@ -84,7 +85,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             Settings::set('station_lat', round((float) $lat, 6));
             Settings::set('station_lon', round((float) $lon, 6));
             Settings::set('timezone', $values['timezone']);
-            Settings::set('lang', I18n::isLang($values['lang']) ? $values['lang'] : 'auto');
+            Settings::set('lang', I18n::code($values['lang']) ?? 'auto');
             Settings::set('admin_hash', password_hash($pass, PASSWORD_DEFAULT));
             $token = Page::newToken();
             Settings::set('setup_done', true);

@@ -87,3 +87,20 @@
     });
   });
 })();
+
+// 1.3.1: a form sent from a card comes back to that card (the page is drawn again after each save), with its
+// message in the card. The address keeps its query (?lang=), so the language chosen in the menu stays.
+(function () {
+  'use strict';
+  Array.prototype.forEach.call(document.querySelectorAll('main form[method="post"]'), function (f) {
+    var card = f.closest('section.card[id]');
+    if (card) { f.setAttribute('action', location.pathname + location.search + '#' + card.id); }
+  });
+  var flash = document.getElementById('flash');
+  var card = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+  if (!flash || !flash.children.length || !card || !card.matches('section.card')) { return; }
+  var head = card.querySelector(':scope > .card-head') || card.querySelector(':scope > h2');
+  var at = head ? head.nextSibling : card.firstChild;
+  while (flash.firstChild) { card.insertBefore(flash.firstChild, at); }
+  card.scrollIntoView({ block: 'start' });
+})();

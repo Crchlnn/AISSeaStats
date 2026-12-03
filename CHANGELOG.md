@@ -2,6 +2,28 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.3.1 — 2026-12-03
+
+Seven languages, fleet composition, bigger passage pages, a new version notice, and the fixes asked for by testers.
+
+New
+- Seven languages: Catalan, English (GB and US), Spanish, French, Dutch and Brazilian Portuguese, with a flag menu at the top of every page to pick one. Contribution by @kx1t (PR #7), thank you! The visitor's choice is kept in the browser (local storage) and in the address (`?lang=`), never in a cookie
+- Fleet composition: two donuts under the vessel chart, flags (8 most seen, others, unknown) and vessel types of the vessels seen in the period; a slice lists its vessels
+- Passage explorer: 50, 100, 500, 1,000 or 2,000 rows a page, remembered; in every list with pages, the first row number shown can be typed in to jump to it
+- New version notice: once a day the worker reads the version tags on GitHub (anonymous, nothing sent); the admin's status card and, for the logged-in admin only, the bottom of the statistics page say when a newer version is out. Can be turned off in Admin → Station
+- Admin → Data: density cells far beyond the station's best range ever (wrong positions kept before 1.2.2) are counted and can be removed
+- Admin → Receiver: the reason AIS-catcher could not be read, in the admin's language (no key or wrong key, control panel's port, API off or AIS-catcher too old, address not reachable, another service), and a step-by-step guide with screenshots in the README
+- Station health: "No message in the last minute" instead of dashes when AIS-catcher received nothing during the last minute
+
+Fixes
+- Traffic density map: no longer zoomed out to a whole sea by a few far wrong cells; framed on the cells within the station's best range (all cells for a roaming station)
+- Admin: after a save, the page comes back to the card saved, with its message in the card, instead of the top of the page
+- From PR #7, before release: admin and setup pages keep their security headers (Content-Security-Policy); the constellation draws again; vessel silhouette and passage map restored; 25 tests restored; language codes saved before 1.3.1 (`fr`, `en`, in the settings and the alert settings) are read as `fr-FR` and `en-GB`, so existing stations keep their language
+- Messages of the admin and setup forms follow the language picked in the menu
+- Documentation: AIS-catcher's `/api/v1/health` needs v0.71 built on 27 November 2026 or later (1.3.0 said "0.71 or later")
+
+Database: no change.
+
 ## 1.3.0 — 2026-12-02
 
 Three tabs, a passage explorer, the station's health, a public port, languages in one file each, roaming stations.
