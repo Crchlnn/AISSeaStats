@@ -1,5 +1,5 @@
 {
-  "_name": "English",
+  "_name": "English (GB)",
   "_locale": "en-GB",
   "_decimal": ".",
   "import.ok": "Fields filled in: ",
@@ -188,8 +188,8 @@
   "admin.invalid_tiles": "The tile URL must start with https:// and contain {z}, {x} and {y}.",
   "admin.saved": "Saved.",
   "admin.invalid_zone": "Invalid zone: name, position and radius (0 to 200 NM) are required; N, NE, E… are reserved names.",
-  "admin.zone_saved": "Zone saved, routes recomputed.",
-  "admin.zone_deleted": "Zone deleted, routes recomputed.",
+  "admin.zone_saved": "Zone saved, routes recalculated.",
+  "admin.zone_deleted": "Zone deleted, routes recalculated.",
   "admin.token_new": "New token generated. Update the AIS-catcher configuration.",
   "admin.password_changed": "Password changed.",
   "admin.password_short": "This password is short (fewer than 8 characters): fine on a home network, but choose a longer one if the page can be reached from the Internet. Admin → Password changes it.",

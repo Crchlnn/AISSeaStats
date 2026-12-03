@@ -932,7 +932,7 @@
   }
 
   // ---------- Vessel dialog ----------
-  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
+  var SILHOUETTE = '<svg viewBox="0 0 120 60" aria-hidden="true"><path fill="currentColor" d="M8 38h104l-12 16H22z"/><path fill="currentColor" opacity=".55" d="M34 22h40v14H34zM78 28h14v8H78zM44 10h8v12h-8z"/><path d="M4 58c6 0 6-3 12-3s6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12-3 6 3 12 3 6-3 12 3 6 3 0 0 0 1" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/></svg>';
 
   function openVessel(mmsi) {
     var dlg = $('vessel-dialog');
@@ -1533,7 +1533,6 @@
     var glab = svgEl('g', { class: 'const-labels', 'aria-hidden': 'true' });
     Array.prototype.forEach.call(gn.querySelectorAll('text.const-label'), function (el) { glab.appendChild(el); });
     svg.appendChild(glab);
-    box.appendChild(svg);
     // Second pass with the real text widths: shorten any label still running past the edge of the drawing.
     Array.prototype.forEach.call(svg.querySelectorAll('text.const-label'), function (el) {
       var full = el.textContent, len = full.length;
@@ -1795,7 +1794,7 @@
       history.replaceState(null, '', location.pathname + location.search + (name === 'stats' ? '' : '#' + name));
     }
     if (name === 'stats') {
-      // Maps and charts drawn while hidden have no size: give them their place again.
+      // Maps and charts drawn while hidden have no size yet.
       Object.keys(state.maps).forEach(function (k) { if (state.maps[k] && state.maps[k].invalidateSize) { state.maps[k].invalidateSize(); } });
       Object.keys(state.charts).forEach(function (k) { if (state.charts[k] && state.charts[k].resize) { state.charts[k].resize(); } });
       if (state.pendingDensity) { renderDensity(state.pendingDensity); }
@@ -1890,7 +1889,7 @@
         '<dt>' + esc(t('px.furthest')) + '</dt><dd>' + esc(nm(p.max_dist_nm)) + '</dd>' +
         '<dt>' + esc(t('px.moved')) + '</dt><dd>' + esc(nm(p.moved_nm)) + '</dd>' +
         '<dt>' + esc(t('px.msgs')) + '</dt><dd>' + esc(num(p.msgs)) + '</dd></dl>' +
-        (p.track.length > 1 ? '<div class="map px-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
+        (p.track.length > 1 ? '<div class="vd-map" id="px-map"></div>' : '<p class="muted small">' + esc(t('px.no_track')) + '</p>');
       if (pxState.map) { pxState.map.remove(); pxState.map = null; }
       if (p.track.length > 1) {
         var map = pxState.map = baseMap($('px-map'), { zoomControl: true });

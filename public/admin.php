@@ -551,7 +551,7 @@ foreach (in_array($action, ['alerts', 'mqtt', 'notify'], true) || str_starts_wit
       <div class="field"><label for="lang"><?= $t('setup.lang') ?></label>
         <select id="lang" name="lang">
           <option value="auto"<?= $s['lang'] === 'auto' ? ' selected' : '' ?>><?= $t('setup.lang_auto') ?></option>
-          <?php foreach (I18n::languages() as $code => $name): ?>
+          <?php foreach (Page::languages() as $code => $name): ?>
           <option value="<?= Web::e($code) ?>"<?= $s['lang'] === $code ? ' selected' : '' ?>><?= Web::e($name) ?></option>
           <?php endforeach; ?>
         </select></div>
