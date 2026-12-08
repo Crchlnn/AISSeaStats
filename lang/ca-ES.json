@@ -801,5 +801,15 @@
   "mix.note": "{n} vaixells vistos · {period}",
   "mix.hint": "Cada vaixell compta una vegada en el període; s'exclouen les estacions base i les ajudes a la navegació. Feu clic en una porció per veure'n els vaixells.",
   "mix.others": "Altres",
-  "mix.no_flag": "Bandera desconeguda"
+  "mix.no_flag": "Bandera desconeguda",
+"routes.area_select": "Selecciona una àrea",
+  "routes.area_stop": "Atura",
+  "routes.area_help": "Amplia el zoom i després fes clic i arrossega per dibuixar una àrea (màxim 4° d'amplada i 4° d'alçada). Fes clic amb el botó dret per confirmar. Al mòbil: dibuixa amb un dit i deixa'l anar per confirmar.",
+  "routes.area_drawing": "Dibuixa un rectangle amb el botó esquerre del ratolí o amb un dit.",
+  "routes.area_ready": "Rectangle dibuixat. Fes clic amb el botó dret per confirmar.",
+  "routes.area_validated": "Àrea confirmada.",
+  "routes.area_empty": "Dibuixa primer un rectangle.",
+  "routes.area_copy": "Copia les coordenades",
+  "routes.area_copied": "Coordenades copiades.",
+  "routes.area_clear": "Esborra"
 }

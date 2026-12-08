@@ -802,5 +802,15 @@
   "mix.note": "{n} vessels seen · {period}",
   "mix.hint": "Each vessel counts once over the period; base stations and aids to navigation are left out. Click a slice to see its vessels.",
   "mix.others": "Others",
-  "mix.no_flag": "Flag unknown"
+  "mix.no_flag": "Flag unknown",
+  "routes.area_select": "Select area",
+  "routes.area_stop": "Stop",
+  "routes.area_help": "Zoom in, then click and drag to draw an area (max. 4° wide and 4° high). Right-click to confirm. On a phone: draw with one finger and release to confirm.",
+  "routes.area_drawing": "Draw a rectangle with the left mouse button or one finger.",
+  "routes.area_ready": "Rectangle drawn. Right-click to confirm.",
+  "routes.area_validated": "Area confirmed.",
+  "routes.area_empty": "Draw a rectangle first.",
+  "routes.area_copy": "Copy coordinates",
+  "routes.area_copied": "Coordinates copied.",
+  "routes.area_clear": "Clear"
 }

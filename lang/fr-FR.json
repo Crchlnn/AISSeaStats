@@ -802,5 +802,15 @@
   "mix.note": "{n} navires vus · {period}",
   "mix.hint": "Chaque navire compte une fois sur la période ; stations de base et aides à la navigation exclues. Cliquez sur une part pour voir ses navires.",
   "mix.others": "Autres",
-  "mix.no_flag": "Pavillon inconnu"
+  "mix.no_flag": "Pavillon inconnu",
+  "routes.area_select": "Sélectionner une zone",
+  "routes.area_stop": "Arrêter",
+  "routes.area_help": "Zoomez, puis cliquez-glissez pour dessiner une zone (4° maximum en largeur et en hauteur). Clic droit pour valider. Sur téléphone : dessinez avec un doigt et relâchez pour valider.",
+  "routes.area_drawing": "Dessinez un rectangle avec le bouton gauche de la souris ou avec un doigt.",
+  "routes.area_ready": "Rectangle dessiné. Clic droit pour valider.",
+  "routes.area_validated": "Zone validée.",
+  "routes.area_empty": "Dessinez d’abord un rectangle.",
+  "routes.area_copy": "Copier les coordonnées",
+  "routes.area_copied": "Coordonnées copiées.",
+  "routes.area_clear": "Effacer"
 }

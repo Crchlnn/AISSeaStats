@@ -801,5 +801,15 @@
   "mix.note": "{n} schepen gezien · {period}",
   "mix.hint": "Elk schip telt één keer over de periode; basisstations en navigatiehulpmiddelen tellen niet mee. Klik op een segment om de schepen te zien.",
   "mix.others": "Overige",
-  "mix.no_flag": "Vlag onbekend"
+  "mix.no_flag": "Vlag onbekend",
+    "routes.area_select": "Gebied selecteren",
+  "routes.area_stop": "Stoppen",
+  "routes.area_help": "Zoom in en klik en sleep vervolgens om een gebied te tekenen (maximaal 4° breed en 4° hoog). Klik met de rechtermuisknop om te bevestigen. Op een telefoon: teken met één vinger en laat los om te bevestigen.",
+  "routes.area_drawing": "Teken een rechthoek met de linkermuisknop of met één vinger.",
+  "routes.area_ready": "Rechthoek getekend. Klik met de rechtermuisknop om te bevestigen.",
+  "routes.area_validated": "Gebied bevestigd.",
+  "routes.area_empty": "Teken eerst een rechthoek.",
+  "routes.area_copy": "Coördinaten kopiëren",
+  "routes.area_copied": "Coördinaten gekopieerd.",
+  "routes.area_clear": "Wissen"
 }
