@@ -434,6 +434,232 @@
       if (lls) { a.poly.setLatLngs(lls); a.poly.setStyle({ opacity: 1, fillOpacity: 0.95 }); } else { a.poly.setStyle({ opacity: 0, fillOpacity: 0 }); }
     });
   }
+
+  // ---------- TOP Routes: geographic area selection ----------
+  function initRouteAreaSelection(map) {
+    if (map._areaSelectionInitialized) { return; }
+    map._areaSelectionInitialized = true;
+
+    var labels = {
+      select: t('routes.area_select'),
+      stop: t('routes.area_stop'),
+      help: t('routes.area_help'),
+      drawing: t('routes.area_drawing'),
+      ready: t('routes.area_ready'),
+      validated: t('routes.area_validated'),
+      empty: t('routes.area_empty'),
+      copy: t('routes.area_copy'),
+      copied: t('routes.area_copied'),
+      clear: t('routes.area_clear')
+    };
+
+    var mapElement = map.getContainer();
+    var cardHead = $('routes-map').closest('.card').querySelector('.card-head');
+    var tools = document.createElement('div');
+    tools.className = 'route-area-tools';
+    tools.innerHTML =
+      '<button type="button" class="btn secondary" data-area-start>' + esc(labels.select) + '</button>' +
+      '<button type="button" class="btn secondary" data-area-clear hidden>' + esc(labels.clear) + '</button>' +
+      '<span class="route-area-status" data-area-status aria-live="polite">' + esc(labels.help) + '</span>' +
+      '<div class="route-area-result" data-area-result hidden>' +
+        '<code data-area-coords></code>' +
+        '<button type="button" class="btn secondary" data-area-copy>' + esc(labels.copy) + '</button>' +
+      '</div>';
+    cardHead.appendChild(tools);
+
+    var startButton = tools.querySelector('[data-area-start]');
+    var clearButton = tools.querySelector('[data-area-clear]');
+    var status = tools.querySelector('[data-area-status]');
+    var result = tools.querySelector('[data-area-result]');
+    var coords = tools.querySelector('[data-area-coords]');
+    var copyButton = tools.querySelector('[data-area-copy]');
+    var selection = {
+      active: false, start: null, rectangle: null, bounds: null,
+      text: '', copyText: '', pointerId: null
+    };
+
+    function setStatus(message) { status.textContent = message; }
+
+    function stopMode() {
+      selection.active = false;
+      selection.start = null;
+      selection.pointerId = null;
+      map.dragging.enable();
+      if (map.touchZoom) { map.touchZoom.enable(); }
+      mapElement.classList.remove('route-area-drawing');
+      mapElement.style.cursor = '';
+      startButton.textContent = labels.select;
+      startButton.classList.remove('on');
+    }
+
+    function clearSelection() {
+      if (selection.rectangle) { map.removeLayer(selection.rectangle); }
+      selection.rectangle = null;
+      selection.start = null;
+      selection.bounds = null;
+      selection.text = '';
+      selection.copyText = '';
+      result.hidden = true;
+      clearButton.hidden = true;
+      setStatus(labels.help);
+    }
+
+    function startMode() {
+      clearSelection();
+      selection.active = true;
+      map.dragging.disable();
+      if (map.touchZoom) { map.touchZoom.disable(); }
+      mapElement.classList.add('route-area-drawing');
+      mapElement.style.cursor = 'crosshair';
+      startButton.textContent = labels.stop;
+      startButton.classList.add('on');
+      setStatus(labels.drawing);
+    }
+
+    function updateRectangle(latlng) {
+      if (!selection.start || !selection.rectangle) { return; }
+      var dLat = Math.max(-4, Math.min(4, latlng.lat - selection.start.lat));
+      var rawDLon = latlng.lng - selection.start.lng;
+      var dLon = ((rawDLon + 540) % 360) - 180;
+      dLon = Math.max(-4, Math.min(4, dLon));
+      var endLat = Math.max(-90, Math.min(90, selection.start.lat + dLat));
+      var endLon = selection.start.lng + dLon;
+      var south = Math.min(selection.start.lat, endLat);
+      var north = Math.max(selection.start.lat, endLat);
+      var west = Math.min(selection.start.lng, endLon);
+      var east = Math.max(selection.start.lng, endLon);
+      selection.bounds = L.latLngBounds([south, west], [north, east]);
+      selection.rectangle.setBounds(selection.bounds);
+    }
+
+    function beginRectangle(latlng) {
+      selection.start = latlng;
+      if (selection.rectangle) { map.removeLayer(selection.rectangle); }
+      selection.rectangle = L.rectangle([latlng, latlng], {
+        color: css('--accent'), weight: 2, fillColor: css('--accent'),
+        fillOpacity: 0.15, dashArray: '6 4', interactive: false
+      }).addTo(map);
+      selection.bounds = L.latLngBounds(latlng, latlng);
+      setStatus(labels.ready);
+    }
+
+    function finishSelection() {
+      if (!selection.rectangle || !selection.bounds) {
+        setStatus(labels.empty);
+        return false;
+      }
+      var b = selection.bounds;
+      var values = {
+        west: b.getWest(), south: b.getSouth(),
+        east: b.getEast(), north: b.getNorth()
+      };
+      selection.text = 'west=' + values.west.toFixed(6) +
+        ', south=' + values.south.toFixed(6) +
+        ', east=' + values.east.toFixed(6) +
+        ', north=' + values.north.toFixed(6);
+      selection.copyText = [
+        values.west.toFixed(6), values.south.toFixed(6),
+        values.east.toFixed(6), values.north.toFixed(6)
+      ].join(',');
+      coords.textContent = selection.text;
+      result.hidden = false;
+      clearButton.hidden = false;
+      setStatus(labels.validated);
+      stopMode();
+      return true;
+    }
+
+    // Desktop: retain the original Leaflet mouse interaction.
+    function onMouseDown(e) {
+      if (!selection.active || !e.originalEvent || e.originalEvent.button !== 0) { return; }
+      beginRectangle(e.latlng);
+      if (e.originalEvent.preventDefault) { e.originalEvent.preventDefault(); }
+    }
+    function onMouseMove(e) {
+      if (selection.active && selection.start) { updateRectangle(e.latlng); }
+    }
+    function onMouseUp() {
+      if (selection.active && selection.start) { setStatus(labels.ready); }
+    }
+    function onContextMenu(e) {
+      if (!selection.active) { return; }
+      if (e.originalEvent && e.originalEvent.preventDefault) { e.originalEvent.preventDefault(); }
+      finishSelection();
+    }
+
+    // Touch: use Pointer Events so one-finger drawing works on modern phones/tablets.
+    function pointerLatLng(e) {
+      var point = map.mouseEventToContainerPoint(e);
+      return map.containerPointToLatLng(point);
+    }
+    function onPointerDown(e) {
+      if (!selection.active || e.pointerType !== 'touch' || selection.pointerId !== null) { return; }
+      e.preventDefault();
+      selection.pointerId = e.pointerId;
+      beginRectangle(pointerLatLng(e));
+      if (mapElement.setPointerCapture) {
+        try { mapElement.setPointerCapture(e.pointerId); } catch (ignore) {}
+      }
+    }
+    function onPointerMove(e) {
+      if (!selection.active || e.pointerType !== 'touch' || e.pointerId !== selection.pointerId || !selection.start) { return; }
+      e.preventDefault();
+      updateRectangle(pointerLatLng(e));
+    }
+    function onPointerUp(e) {
+      if (e.pointerType !== 'touch' || e.pointerId !== selection.pointerId) { return; }
+      e.preventDefault();
+      updateRectangle(pointerLatLng(e));
+      selection.pointerId = null;
+      finishSelection();
+    }
+    function onPointerCancel(e) {
+      if (e.pointerId !== selection.pointerId) { return; }
+      selection.pointerId = null;
+      selection.start = null;
+      if (selection.rectangle) {
+        map.removeLayer(selection.rectangle);
+        selection.rectangle = null;
+      }
+      selection.bounds = null;
+      setStatus(labels.drawing);
+    }
+
+    map.on('mousedown', onMouseDown);
+    map.on('mousemove', onMouseMove);
+    map.on('mouseup', onMouseUp);
+    map.on('contextmenu', onContextMenu);
+    mapElement.addEventListener('pointerdown', onPointerDown, { passive: false });
+    mapElement.addEventListener('pointermove', onPointerMove, { passive: false });
+    mapElement.addEventListener('pointerup', onPointerUp, { passive: false });
+    mapElement.addEventListener('pointercancel', onPointerCancel, { passive: false });
+
+    startButton.addEventListener('click', function () {
+      if (selection.active) { stopMode(); setStatus(labels.help); }
+      else { startMode(); }
+    });
+    clearButton.addEventListener('click', function () {
+      stopMode();
+      clearSelection();
+    });
+    copyButton.addEventListener('click', function () {
+      if (!selection.copyText) { return; }
+      var copied = function () { setStatus(labels.copied); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(selection.copyText).then(copied).catch(function () {
+          setStatus(selection.text);
+        });
+      } else {
+        var input = document.createElement('textarea');
+        input.value = selection.copyText;
+        document.body.appendChild(input);
+        input.select();
+        try { document.execCommand('copy'); copied(); } catch (e) { setStatus(selection.text); }
+        document.body.removeChild(input);
+      }
+    });
+  }
+
   function renderRoutes(data) {
     var el = $('routes-map');
     var color = css('--route-1');
@@ -441,6 +667,7 @@
       state.maps.routes = baseMap(el);
       state.maps.routesLayer = L.layerGroup().addTo(state.maps.routes);
       state.maps.routes.on('zoomend', drawArrows);
+      initRouteAreaSelection(state.maps.routes);
     }
     var map = state.maps.routes;
     var layer = state.maps.routesLayer;

@@ -802,5 +802,15 @@
   "mix.note": "{n} embarcações vistas · {period}",
   "mix.hint": "Cada embarcação conta uma vez no período; estações base e auxílios à navegação ficam de fora. Clique numa fatia para ver as embarcações.",
   "mix.others": "Outros",
-  "mix.no_flag": "Bandeira desconhecida"
+  "mix.no_flag": "Bandeira desconhecida",
+  "routes.area_select": "Selecionar área",
+  "routes.area_stop": "Parar",
+  "routes.area_help": "Aumente o zoom e depois clique e arraste para desenhar uma área (máximo de 4° de largura e 4° de altura). Clique com o botão direito para confirmar. No celular: desenhe com um dedo e solte para confirmar.",
+  "routes.area_drawing": "Desenhe um retângulo com o botão esquerdo do mouse ou com um dedo.",
+  "routes.area_ready": "Retângulo desenhado. Clique com o botão direito para confirmar.",
+  "routes.area_validated": "Área confirmada.",
+  "routes.area_empty": "Desenhe primeiro um retângulo.",
+  "routes.area_copy": "Copiar coordenadas",
+  "routes.area_copied": "Coordenadas copiadas.",
+  "routes.area_clear": "Limpar"
 }
