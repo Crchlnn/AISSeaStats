@@ -165,6 +165,7 @@ La plus récente en premier. Détail, corrections et évolutions de la base pour
 
 | Version | Date | Nouveautés |
 |---|---|---|
+| 1.3.2 | 09/12/2026 | Sélection de zone sur la carte Top routes pour l'admin : tracer un rectangle et copier ses coordonnées, pour la carte communautaire d'AIS-catcher (contribution de @Phil353556, PR #10) ; traductions néerlandaise et espagnole améliorées (@kx1t, PR #9) |
 | 1.3.1 | 03/12/2026 | **Sept langues** avec un menu de langue sur chaque page (catalan, anglais GB et US, espagnol, français, néerlandais, portugais du Brésil ; contribution de @kx1t, PR #7) ; **composition de la flotte** en anneaux (pavillons et types) ; explorateur de passages de 50 à 2 000 lignes par page, avec un numéro de ligne où sauter ; avis de nouvelle version pour l'admin ; la carte de densité ne dézoome plus à cause de quelques cases lointaines erronées (et l'admin peut les supprimer) ; après un enregistrement, l'admin revient sur sa carte ; erreurs du récepteur plus claires et mise en place pas à pas de l'API d'AIS-catcher |
 | 1.3.0 | 02/12/2026 | Trois onglets : statistiques, **explorateur de passages** (filtres, trace de chaque passage) et **santé de la station** (messages par canal, état du récepteur, bruit de fond, écrêtage et décalage de fréquence lus dans l'API web d'AIS-catcher, GPS) ; cartes repliables ; **port public** facultatif qui ne sert jamais l'admin ; **une langue = un fichier** (TRANSLATING.md) ; **station mobile** ; les messages en échec sont renvoyés ; installation avec ShipFeeder |
 | 1.2.4 | 01/12/2026 | Drapeau en emoji à côté du code pays dans les alertes navires (contribution de @dziban303, PR #6), et devant les navires cités dans les résumés quotidiens et hebdomadaires |
@@ -211,6 +212,11 @@ Lancez les commandes `docker compose` depuis le dossier d'installation (celui qu
 | Mot de passe admin perdu | `docker compose exec app php bin/reset-admin.php` |
 | Arrêter (données conservées) | `docker compose down` |
 | Tout supprimer | `docker compose down -v` |
+
+## Nouveautés 1.3.2
+
+- **Sélection de zone (admin seulement)** : sur la carte Top routes, *Sélectionner une zone*, puis tracez un rectangle (4° sur 4° au plus) à la souris et validez d'un clic droit, ou d'un doigt et relâchez. Les coordonnées ouest, sud, est et nord s'affichent et *Copier les coordonnées* les copie sous la forme `ouest,sud,est,nord` demandée par la carte communautaire d'AIS-catcher. Contribution de @Phil353556. Les visiteurs ne voient pas l'outil.
+- **Traductions** néerlandaise et espagnole améliorées par @kx1t.
 
 ## Nouveautés 1.3.1
 

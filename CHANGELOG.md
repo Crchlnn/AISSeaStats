@@ -2,6 +2,20 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.3.2 — 2026-12-09
+
+New
+- Top routes map, admin only: *Select area* draws a rectangle (at most 4° by 4°, mouse or one finger) and shows its west, south, east and north coordinates, with a button that copies them as `west,south,east,north` for AIS-catcher's community map. Contribution by @Phil353556 (PR #10), thank you!
+- Dutch and Spanish translations improved by @kx1t (PR #9), thank you!
+
+Changes to PR #10 before release
+- The tool shows for the logged-in admin only; its help shows only while drawing, so the card is unchanged for visitors
+
+Fix
+- Tests: the language test no longer depends on the language saved in the test database
+
+Database: no change.
+
 ## 1.3.1 — 2026-12-03
 
 Seven languages, fleet composition, bigger passage pages, a new version notice, and the fixes asked for by testers.

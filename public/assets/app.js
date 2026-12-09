@@ -436,8 +436,10 @@
   }
 
   // ---------- TOP Routes: geographic area selection ----------
+  // 1.3.2: for the logged-in admin only (it gives the box to set in AIS-catcher's community map), and its help shows
+  // only while drawing, so the card stays as it was for visitors.
   function initRouteAreaSelection(map) {
-    if (map._areaSelectionInitialized) { return; }
+    if (!cfg.isAdmin || map._areaSelectionInitialized) { return; }
     map._areaSelectionInitialized = true;
 
     var labels = {
@@ -460,7 +462,7 @@
     tools.innerHTML =
       '<button type="button" class="btn secondary" data-area-start>' + esc(labels.select) + '</button>' +
       '<button type="button" class="btn secondary" data-area-clear hidden>' + esc(labels.clear) + '</button>' +
-      '<span class="route-area-status" data-area-status aria-live="polite">' + esc(labels.help) + '</span>' +
+      '<span class="route-area-status" data-area-status aria-live="polite" hidden></span>' +
       '<div class="route-area-result" data-area-result hidden>' +
         '<code data-area-coords></code>' +
         '<button type="button" class="btn secondary" data-area-copy>' + esc(labels.copy) + '</button>' +
@@ -478,7 +480,7 @@
       text: '', copyText: '', pointerId: null
     };
 
-    function setStatus(message) { status.textContent = message; }
+    function setStatus(message) { status.textContent = message; status.hidden = !message; }
 
     function stopMode() {
       selection.active = false;
@@ -501,7 +503,7 @@
       selection.copyText = '';
       result.hidden = true;
       clearButton.hidden = true;
-      setStatus(labels.help);
+      setStatus('');
     }
 
     function startMode() {
@@ -513,7 +515,7 @@
       mapElement.style.cursor = 'crosshair';
       startButton.textContent = labels.stop;
       startButton.classList.add('on');
-      setStatus(labels.drawing);
+      setStatus(labels.help);
     }
 
     function updateRectangle(latlng) {
@@ -635,7 +637,7 @@
     mapElement.addEventListener('pointercancel', onPointerCancel, { passive: false });
 
     startButton.addEventListener('click', function () {
-      if (selection.active) { stopMode(); setStatus(labels.help); }
+      if (selection.active) { stopMode(); setStatus(selection.text ? labels.validated : ''); }
       else { startMode(); }
     });
     clearButton.addEventListener('click', function () {

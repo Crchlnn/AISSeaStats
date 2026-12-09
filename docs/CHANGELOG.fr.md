@@ -2,6 +2,20 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.3.2 — 09/12/2026
+
+Nouveautés
+- Carte Top routes, admin seulement : *Sélectionner une zone* trace un rectangle (4° sur 4° au plus, à la souris ou d'un doigt) et affiche ses coordonnées ouest, sud, est et nord, avec un bouton qui les copie sous la forme `ouest,sud,est,nord` pour la carte communautaire d'AIS-catcher. Contribution de @Phil353556 (PR #10), merci !
+- Traductions néerlandaise et espagnole améliorées par @kx1t (PR #9), merci !
+
+Modifications de la PR #10 avant publication
+- L'outil n'apparaît que pour l'admin connecté ; son aide ne s'affiche que pendant le tracé, la carte ne change pas pour les visiteurs
+
+Correction
+- Tests : le test des langues ne dépend plus de la langue enregistrée dans la base de test
+
+Base de données : aucun changement.
+
 ## 1.3.1 — 03/12/2026
 
 Sept langues, composition de la flotte, pages de passages plus grandes, avis de nouvelle version, et les corrections demandées par les testeurs.
