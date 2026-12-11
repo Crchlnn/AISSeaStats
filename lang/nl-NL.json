@@ -39,7 +39,7 @@
   "counts.axis": "unieke schepen",
   "counts.empty": "Er zijn nog geen gegevens voor deze periode.",
   "counts.note.hour": "Unieke schepen per uur (station lokale tijd). Klik op een balk om de schepen ervan te zien.",
-  "counts.note.day": "Unieke schepen per dag. Klik op een balk om de schepen ervan te zien.",
+  "counts.note.day": "Unieke schepen per dag; de lijn is het gemiddelde over 7 dagen (zonder vandaag en dagen zonder ontvangst). Klik op een staaf om de schepen te zien.",
   "counts.note.month": "Unieke schepen per maand. Klik op een balk om de schepen ervan te zien.",
   "filter.period": "Periode",
   "filter.all": "Alle",
@@ -802,7 +802,7 @@
   "mix.hint": "Elk schip telt één keer over de periode; basisstations en navigatiehulpmiddelen tellen niet mee. Klik op een segment om de schepen te zien.",
   "mix.others": "Overige",
   "mix.no_flag": "Vlag onbekend",
-    "routes.area_select": "Gebied selecteren",
+  "routes.area_select": "Gebied selecteren",
   "routes.area_stop": "Stoppen",
   "routes.area_help": "Zoom in en klik en sleep vervolgens om een gebied te tekenen (maximaal 4° breed en 4° hoog). Klik met de rechtermuisknop om te bevestigen. Op een telefoon: teken met één vinger en laat los om te bevestigen.",
   "routes.area_drawing": "Teken een rechthoek met de linkermuisknop of met één vinger.",
@@ -811,5 +811,7 @@
   "routes.area_empty": "Teken eerst een rechthoek.",
   "routes.area_copy": "Coördinaten kopiëren",
   "routes.area_copied": "Coördinaten gekopieerd.",
-  "routes.area_clear": "Wissen"
+  "routes.area_clear": "Wissen",
+  "counts.trend": "Gemiddelde over 7 dagen",
+  "counts.trend_n": "Gemiddelde over 7 dagen: {n} schepen per dag"
 }

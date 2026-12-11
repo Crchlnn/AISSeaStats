@@ -39,7 +39,7 @@
   "counts.axis": "vasos únicos",
   "counts.empty": "Aún no hay datos para este período.",
   "counts.note.hour": "Buques únicos por hora (hora local de la estación). Haga clic en una barra para ver sus vasos.",
-  "counts.note.day": "Buques únicos por día. Haga clic en una barra para ver sus vasos.",
+  "counts.note.day": "Buques únicos por día; la línea es la media de 7 días (sin hoy ni los días sin recepción). Haga clic en una barra para ver sus buques.",
   "counts.note.month": "Buques únicos por mes. Haga clic en una barra para ver sus vasos.",
   "filter.period": "Período",
   "filter.all": "Todo",
@@ -803,7 +803,7 @@
   "mix.hint": "Cada buque cuenta una vez en el periodo; se excluyen las estaciones base y las ayudas a la navegación. Haga clic en una porción para ver sus buques.",
   "mix.others": "Otros",
   "mix.no_flag": "Bandera desconocida",
-    "routes.area_select": "Seleccionar área",
+  "routes.area_select": "Seleccionar área",
   "routes.area_stop": "Detener",
   "routes.area_help": "Amplía el zoom y después haz clic y arrastra para dibujar un área (máximo 4° de ancho y 4° de alto). Haz clic con el botón derecho para confirmar. En el móvil: dibuja con un dedo y suéltalo para confirmar.",
   "routes.area_drawing": "Dibuja un rectángulo con el botón izquierdo del ratón o con un dedo.",
@@ -812,5 +812,7 @@
   "routes.area_empty": "Dibuja primero un rectángulo.",
   "routes.area_copy": "Copiar coordenadas",
   "routes.area_copied": "Coordenadas copiadas.",
-  "routes.area_clear": "Borrar"
+  "routes.area_clear": "Borrar",
+  "counts.trend": "Media de 7 días",
+  "counts.trend_n": "Media de 7 días: {n} buques al día"
 }

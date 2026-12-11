@@ -39,7 +39,7 @@
   "counts.axis": "navios únicos",
   "counts.empty": "Ainda não há dados para este período.",
   "counts.note.hour": "Embarcações únicas por hora (hora local da estação). Clique em uma barra para ver seus vasos.",
-  "counts.note.day": "Embarcações únicas por dia. Clique em uma barra para ver seus vasos.",
+  "counts.note.day": "Embarcações únicas por dia; a linha é a média de 7 dias (sem hoje nem os dias sem recepção). Clique numa barra para ver as embarcações.",
   "counts.note.month": "Embarcações únicas por mês. Clique em uma barra para ver seus vasos.",
   "filter.period": "Período",
   "filter.all": "Todos",
@@ -812,5 +812,7 @@
   "routes.area_empty": "Desenhe primeiro um retângulo.",
   "routes.area_copy": "Copiar coordenadas",
   "routes.area_copied": "Coordenadas copiadas.",
-  "routes.area_clear": "Limpar"
+  "routes.area_clear": "Limpar",
+  "counts.trend": "Média de 7 dias",
+  "counts.trend_n": "Média de 7 dias: {n} embarcações por dia"
 }

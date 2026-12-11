@@ -39,7 +39,7 @@
   "counts.axis": "unique vessels",
   "counts.empty": "No data for this period yet.",
   "counts.note.hour": "Unique vessels per hour (station local time). Click a bar to see its vessels.",
-  "counts.note.day": "Unique vessels per day. Click a bar to see its vessels.",
+  "counts.note.day": "Unique vessels per day; the line is the 7-day average (today and days without reception left out). Click a bar to see its vessels.",
   "counts.note.month": "Unique vessels per month. Click a bar to see its vessels.",
   "filter.period": "Period",
   "filter.all": "All",
@@ -812,5 +812,7 @@
   "routes.area_empty": "Draw a rectangle first.",
   "routes.area_copy": "Copy coordinates",
   "routes.area_copied": "Coordinates copied.",
-  "routes.area_clear": "Clear"
+  "routes.area_clear": "Clear",
+  "counts.trend": "7-day average",
+  "counts.trend_n": "7-day average: {n} vessels a day"
 }

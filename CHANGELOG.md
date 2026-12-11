@@ -2,6 +2,13 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.3.3 — 2026-12-11
+
+New
+- Vessels seen chart: a trend line, the 7-day average of the vessels seen a day, over 7, 30 and 90 days (issue #11). A 7-day window smooths out the weekly rhythm. Today (not over yet) and days without any message (receiver off) are left out, so the line stops over an outage instead of dipping; it starts once 4 of the last 7 days were received, using the 6 days before the period too. Hidden with a click on its legend; its value is in the bar's tooltip. No line on the hourly (48 h) and monthly (1 year, All) charts
+
+Database: no change.
+
 ## 1.3.2 — 2026-12-09
 
 New

@@ -4,7 +4,7 @@ Long-term statistics for your [AIS-catcher](https://github.com/jvde-github/AIS-c
 
 AIS-catcher already shows a live map. AISSeaStats keeps the history and turns it into one simple page:
 
-- **Vessels seen** per hour, day and month, split by distance (under 20 NM, 20–50 NM, beyond); click a bar to list them, each with its distance band
+- **Vessels seen** per hour, day and month, split by distance (under 20 NM, 20–50 NM, beyond); click a bar to list them, each with its distance band. Over 7, 30 and 90 days, a line shows the 7-day average, to see traffic going up or down (1.3.3)
 - **Propagation days** flagged when the station hears much further than usual (tropospheric ducting), and the **furthest vessels**
 - **Top routes**, inferred from where each vessel enters and leaves your coverage, drawn on a map along their most typical real track (rivers and fairways included)
 - **Traffic density**: a heatmap of where vessels sail (shipping lanes, fairways, ports), over any period, with the station's range by direction drawn on top
@@ -226,6 +226,7 @@ Newest first. Details, fixes and database changes for each version: [CHANGELOG.m
 
 | Version | Date | What's new |
 |---|---|---|
+| 1.3.3 | 2026-12-11 | Trend line on the Vessels seen chart: the 7-day average of vessels a day, leaving out today (not over yet) and days without any message (receiver off), so an outage does not look like a drop in traffic (issue #11) |
 | 1.3.2 | 2026-12-09 | Area selection on the Top routes map for the admin: draw a box and copy its coordinates, for AIS-catcher's community map (contribution by @Phil353556, PR #10); better Dutch and Spanish translations (@kx1t, PR #9) |
 | 1.3.1 | 2026-12-03 | **Seven languages** with a language menu on every page (Catalan, English GB and US, Spanish, French, Dutch, Brazilian Portuguese; contribution by @kx1t, PR #7); **fleet composition** donuts (flags and types); passage explorer with 50 to 2,000 rows a page and a row number to jump to; new version notice for the admin; the density map no longer zooms out for a few far wrong cells (and the admin can remove them); after a save, the admin page comes back to its card; clearer receiver errors and step-by-step AIS-catcher API setup |
 | 1.3.0 | 2026-12-02 | Three tabs: statistics, **passage explorer** (filters, track of each passage) and **station health** (messages by channel, receiver status, noise floor, clipping and frequency offset read from AIS-catcher's web API, GPS); cards that fold away; optional **public port** that never serves the admin; **languages in one file each** (TRANSLATING.md); **roaming station**; messages that failed are sent again; ShipFeeder setup |

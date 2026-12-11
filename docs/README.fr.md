@@ -165,6 +165,7 @@ La plus récente en premier. Détail, corrections et évolutions de la base pour
 
 | Version | Date | Nouveautés |
 |---|---|---|
+| 1.3.3 | 11/12/2026 | Courbe de tendance sur le graphique Navires vus : moyenne sur 7 jours des navires par jour, sans aujourd'hui (pas fini) ni les jours sans aucun message (récepteur coupé), pour qu'une panne ne ressemble pas à une baisse du trafic (issue #11) |
 | 1.3.2 | 09/12/2026 | Sélection de zone sur la carte Top routes pour l'admin : tracer un rectangle et copier ses coordonnées, pour la carte communautaire d'AIS-catcher (contribution de @Phil353556, PR #10) ; traductions néerlandaise et espagnole améliorées (@kx1t, PR #9) |
 | 1.3.1 | 03/12/2026 | **Sept langues** avec un menu de langue sur chaque page (catalan, anglais GB et US, espagnol, français, néerlandais, portugais du Brésil ; contribution de @kx1t, PR #7) ; **composition de la flotte** en anneaux (pavillons et types) ; explorateur de passages de 50 à 2 000 lignes par page, avec un numéro de ligne où sauter ; avis de nouvelle version pour l'admin ; la carte de densité ne dézoome plus à cause de quelques cases lointaines erronées (et l'admin peut les supprimer) ; après un enregistrement, l'admin revient sur sa carte ; erreurs du récepteur plus claires et mise en place pas à pas de l'API d'AIS-catcher |
 | 1.3.0 | 02/12/2026 | Trois onglets : statistiques, **explorateur de passages** (filtres, trace de chaque passage) et **santé de la station** (messages par canal, état du récepteur, bruit de fond, écrêtage et décalage de fréquence lus dans l'API web d'AIS-catcher, GPS) ; cartes repliables ; **port public** facultatif qui ne sert jamais l'admin ; **une langue = un fichier** (TRANSLATING.md) ; **station mobile** ; les messages en échec sont renvoyés ; installation avec ShipFeeder |
@@ -212,6 +213,10 @@ Lancez les commandes `docker compose` depuis le dossier d'installation (celui qu
 | Mot de passe admin perdu | `docker compose exec app php bin/reset-admin.php` |
 | Arrêter (données conservées) | `docker compose down` |
 | Tout supprimer | `docker compose down -v` |
+
+## Nouveautés 1.3.3
+
+- **Tendance du trafic** : sur 7, 30 et 90 jours, une ligne trace la moyenne sur 7 jours des navires vus par jour, par-dessus les barres. Une moyenne sur 7 jours lisse le rythme de la semaine (moins de trafic le week-end, ferries certains jours). Aujourd'hui, pas encore fini, n'y entre pas, ni les jours sans aucun message (récepteur coupé) : une panne interrompt la ligne au lieu de la faire plonger. Elle commence dès qu'au moins 4 des 7 derniers jours ont été reçus. Un clic sur « Moyenne sur 7 jours » dans la légende la masque ; la bulle d'une barre donne sa valeur. Sur 48 h (par heure) et sur 1 an ou Tout (par mois), pas de ligne.
 
 ## Nouveautés 1.3.2
 

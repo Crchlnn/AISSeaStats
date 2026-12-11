@@ -2,6 +2,13 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.3.3 — 11/12/2026
+
+Nouveautés
+- Graphique Navires vus : une courbe de tendance, la moyenne sur 7 jours des navires vus par jour, sur 7, 30 et 90 jours (issue #11). Une fenêtre de 7 jours lisse le rythme de la semaine. Aujourd'hui (pas fini) et les jours sans aucun message (récepteur coupé) n'y entrent pas : la ligne s'interrompt pendant une panne au lieu de plonger ; elle commence dès que 4 des 7 derniers jours ont été reçus, en tenant compte des 6 jours avant la période. Masquable d'un clic sur sa légende ; sa valeur est dans la bulle d'une barre. Pas de ligne sur les graphiques par heure (48 h) et par mois (1 an, Tout)
+
+Base de données : aucun changement.
+
 ## 1.3.2 — 09/12/2026
 
 Nouveautés

@@ -289,6 +289,18 @@
         stack: 'v'
       };
     });
+    // 1.3.3: the trend, a 7-day mean of the daily totals (computed by the server, without today nor days without any
+    // message). Its own stack, so it is drawn over the bars, not added to them; a click on its legend hides it.
+    var hasTrend = data.period === 'day' && s.some(function (p) { return p.trend != null; });
+    if (hasTrend) {
+      var trendColor = css('--text');
+      datasets.push({
+        type: 'line', label: t('counts.trend'), isTrend: true, stack: 'trend', order: -1,
+        data: s.map(function (p) { return p.trend; }),
+        borderColor: trendColor, backgroundColor: trendColor, borderWidth: 2, tension: 0.3,
+        pointRadius: 0, pointHoverRadius: 3, pointHitRadius: 0, spanGaps: false
+      });
+    }
     makeChart('chart-counts', {
       type: 'bar',
       data: { labels: labels, datasets: datasets },
@@ -298,11 +310,20 @@
         plugins: {
           legend: {
             display: datasets.length > 1, position: 'top', align: 'end',
-            labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRounded', padding: 12 },
-            onClick: function () { /* bands stay visible: totals must add up */ }
+            labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRounded', padding: 12,
+              generateLabels: function (chart) {
+                return Chart.defaults.plugins.legend.labels.generateLabels(chart).map(function (l) {
+                  if (chart.data.datasets[l.datasetIndex].isTrend) { l.pointStyle = 'line'; l.lineWidth = 2; l.strokeStyle = l.fillStyle; }
+                  return l;
+                });
+              } },
+            // Bands stay visible (totals must add up); only the trend line can be hidden.
+            onClick: function (e, item, legend) {
+              if (legend.chart.data.datasets[item.datasetIndex].isTrend) { Chart.defaults.plugins.legend.onClick.call(this, e, item, legend); }
+            }
           },
           tooltip: {
-            filter: function (item) { return item.raw > 0; },
+            filter: function (item) { return item.raw > 0 && !item.dataset.isTrend; },
             itemSort: function (a, b) { return b.datasetIndex - a.datasetIndex; },
             callbacks: {
               title: function (items) { return barTitle(items[0].dataIndex); },
@@ -313,6 +334,9 @@
                 var lines = [t('counts.vessels_n', { n: num(total(i)) }), t('counts.msgs_n', { n: num(p.msgs) })];
                 if (p['new'] != null) { lines.push(t('counts.new_n', { n: num(p['new']) })); }
                 if (p.range != null) { lines.push(t('counts.range_n', { d: nm(p.range) })); }
+                if (hasTrend && p.trend != null && state.charts['chart-counts'].isDatasetVisible(datasets.length - 1)) {
+                  lines.push(t('counts.trend_n', { n: nf1.format(p.trend) }));
+                }
                 return lines;
               }
             }

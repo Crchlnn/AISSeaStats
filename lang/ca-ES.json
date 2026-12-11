@@ -39,7 +39,7 @@
   "counts.axis": "vaixells únics",
   "counts.empty": "Encara no hi ha dades per a aquest període.",
   "counts.note.hour": "Vaixells únics per hora (hora local de l'estació). Feu clic a una barra per veure els seus vaixells.",
-  "counts.note.day": "Vaixells únics per dia. Feu clic a una barra per veure els seus vaixells.",
+  "counts.note.day": "Vaixells únics per dia; la línia és la mitjana de 7 dies (sense avui ni els dies sense recepció). Feu clic en una barra per veure'n els vaixells.",
   "counts.note.month": "Vaixells únics per mes. Feu clic a una barra per veure els seus vaixells.",
   "filter.period": "Període",
   "filter.all": "Tots",
@@ -802,7 +802,7 @@
   "mix.hint": "Cada vaixell compta una vegada en el període; s'exclouen les estacions base i les ajudes a la navegació. Feu clic en una porció per veure'n els vaixells.",
   "mix.others": "Altres",
   "mix.no_flag": "Bandera desconeguda",
-"routes.area_select": "Selecciona una àrea",
+  "routes.area_select": "Selecciona una àrea",
   "routes.area_stop": "Atura",
   "routes.area_help": "Amplia el zoom i després fes clic i arrossega per dibuixar una àrea (màxim 4° d'amplada i 4° d'alçada). Fes clic amb el botó dret per confirmar. Al mòbil: dibuixa amb un dit i deixa'l anar per confirmar.",
   "routes.area_drawing": "Dibuixa un rectangle amb el botó esquerre del ratolí o amb un dit.",
@@ -811,5 +811,7 @@
   "routes.area_empty": "Dibuixa primer un rectangle.",
   "routes.area_copy": "Copia les coordenades",
   "routes.area_copied": "Coordenades copiades.",
-  "routes.area_clear": "Esborra"
+  "routes.area_clear": "Esborra",
+  "counts.trend": "Mitjana de 7 dies",
+  "counts.trend_n": "Mitjana de 7 dies: {n} vaixells al dia"
 }

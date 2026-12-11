@@ -39,7 +39,7 @@
   "counts.axis": "navires uniques",
   "counts.empty": "Pas encore de données sur cette période.",
   "counts.note.hour": "Navires uniques par heure (heure locale de la station). Cliquez sur une barre pour voir ses navires.",
-  "counts.note.day": "Navires uniques par jour. Cliquez sur une barre pour voir ses navires.",
+  "counts.note.day": "Navires uniques par jour ; la ligne est la moyenne sur 7 jours (sans aujourd'hui ni les jours sans réception). Cliquez sur une barre pour voir ses navires.",
   "counts.note.month": "Navires uniques par mois. Cliquez sur une barre pour voir ses navires.",
   "filter.period": "Période",
   "filter.all": "Tout",
@@ -812,5 +812,7 @@
   "routes.area_empty": "Dessinez d’abord un rectangle.",
   "routes.area_copy": "Copier les coordonnées",
   "routes.area_copied": "Coordonnées copiées.",
-  "routes.area_clear": "Effacer"
+  "routes.area_clear": "Effacer",
+  "counts.trend": "Moyenne sur 7 jours",
+  "counts.trend_n": "Moyenne sur 7 jours : {n} navires par jour"
 }
