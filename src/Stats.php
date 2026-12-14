@@ -203,6 +203,39 @@ final class Stats
         return $out;
     }
 
+    /**
+     * Trailing mean of daily values (1.3.3, the trend line of the vessel chart): for each day, the mean of the valid
+     * days among it and the window - 1 days before. A day is left out when it is not valid (no message at all: the
+     * receiver was off, not a quiet sea; today: not over yet). Null when fewer than half the window is valid, and for
+     * a day that is not valid itself, so the line stops over an outage instead of dipping.
+     * @param array<int, int|float> $values
+     * @param array<int, bool> $valid same keys as $values, in order
+     * @return array<int, float|null>
+     */
+    public static function trailingMean(array $values, array $valid, int $window = 7): array
+    {
+        $values = array_values($values);
+        $valid = array_values($valid);
+        $need = (int) ceil($window / 2);
+        $out = [];
+        foreach ($values as $i => $v) {
+            if (empty($valid[$i])) {
+                $out[] = null;
+                continue;
+            }
+            $sum = 0.0;
+            $n = 0;
+            for ($j = max(0, $i - $window + 1); $j <= $i; $j++) {
+                if (!empty($valid[$j])) {
+                    $sum += (float) $values[$j];
+                    $n++;
+                }
+            }
+            $out[] = $n >= $need ? round($sum / $n, 1) : null;
+        }
+        return $out;
+    }
+
     /** @return array<string, array<int, int>> Y-m-d => [n0, n1, n2, unknown] */
     public static function bandsByDay(string $fromDay): array
     {

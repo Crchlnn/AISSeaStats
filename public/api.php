@@ -19,6 +19,7 @@ use AISSeaStats\Web;
 
 const API_MAX_QUERY_S = 20;
 const PASSAGE_PAGE_SIZES = [50, 100, 500, 1000, 2000];
+const TREND_DAYS = 7;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     Web::json(['error' => 'GET only'], 405);
@@ -314,14 +315,17 @@ function counts(string $period, DateTimeImmutable $today, int $now, int $days = 
         return ['period' => 'month', 'series' => $out, 'bands' => Stats::BAND_LIMITS, 'events' => []];
     }
     $from = $today->modify('-' . (max(7, min(366, $days)) - 1) . ' days');
+    // 1.3.3: six days more are read for the 7-day trend line, so it starts with the first bar.
+    $ext = $from->modify('-' . (TREND_DAYS - 1) . ' days');
     $rows = [];
-    foreach (Db::all('SELECT day, vessels, msgs, new_vessels, max_dist_nm FROM stats_daily WHERE day >= ?', [$from->format('Y-m-d')]) as $r) {
+    foreach (Db::all('SELECT day, vessels, msgs, new_vessels, max_dist_nm FROM stats_daily WHERE day >= ?', [$ext->format('Y-m-d')]) as $r) {
         $rows[(string) $r['day']] = $r;
     }
-    $bands = Stats::bandsByDay($from->format('Y-m-d'));
-    for ($d = $from; $d <= $today; $d = $d->modify('+1 day')) {
+    $bands = Stats::bandsByDay($ext->format('Y-m-d'));
+    $all = [];
+    for ($d = $ext; $d <= $today; $d = $d->modify('+1 day')) {
         $k = $d->format('Y-m-d');
-        $out[] = [
+        $all[] = [
             'bands' => $bands[$k] ?? [0, 0, 0, 0],
             't' => $k,
             'vessels' => (int) ($rows[$k]['vessels'] ?? 0),
@@ -329,6 +333,16 @@ function counts(string $period, DateTimeImmutable $today, int $now, int $days = 
             'new' => (int) ($rows[$k]['new_vessels'] ?? 0),
             'range' => isset($rows[$k]['max_dist_nm']) ? (float) $rows[$k]['max_dist_nm'] : null,
         ];
+    }
+    // The daily total of the chart (a vessel is in one band; an hour not split yet adds to "unknown").
+    $totals = array_map(static fn (array $p): int => max($p['vessels'], (int) array_sum($p['bands'])), $all);
+    $valid = array_map(static fn (array $p): bool => $p['msgs'] > 0 && $p['t'] !== $today->format('Y-m-d'), $all);
+    $trend = Stats::trailingMean($totals, $valid, TREND_DAYS);
+    foreach ($all as $i => $p) {
+        if ($p['t'] >= $from->format('Y-m-d')) {
+            $p['trend'] = $trend[$i];
+            $out[] = $p;
+        }
     }
     return ['period' => 'day', 'series' => $out, 'bands' => Stats::BAND_LIMITS, 'events' => Stats::propagation($from, $today)];
 }

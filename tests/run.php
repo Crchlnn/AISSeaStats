@@ -50,6 +50,11 @@ check('valid position', Geo::validPosition('49.1', '6.2'));
 
 // Languages (1.3.0): one file each, browser language matched, English for anything missing.
 check('languages from files', I18n::languages() === ['ca-ES' => 'Català', 'en-GB' => 'English (GB)', 'en-US' => 'English (US)', 'es-ES' => 'Español', 'fr-FR' => 'Français', 'nl-NL' => 'Nederlands', 'pt-BR' => 'Português (BR)']);
+// 1.3.3: trend of the vessel chart, a trailing mean that skips today and days without any message.
+$tm = AISSeaStats\Stats::trailingMean([10, 20, 30, 0, 40, 50, 60, 70, 80], [true, true, true, false, true, true, true, true, false], 4);
+check('trend: trailing mean', $tm === [null, 15.0, 20.0, null, 30.0, 40.0, 50.0, 55.0, null]);
+check('trend: not enough days', AISSeaStats\Stats::trailingMean([5, 5, 5], [false, false, true], 7) === [null, null, null]
+    && AISSeaStats\Stats::trailingMean([], [], 7) === []);
 // 1.3.1: codes saved before the files gained their region still find their language.
 check('legacy language codes', I18n::code('fr') === 'fr-FR' && I18n::code('en') === 'en-GB' && I18n::code('en-US') === 'en-US'
     && I18n::code('pt') === 'pt-BR' && I18n::code('fr_fr') === 'fr-FR' && I18n::code('de') === null && I18n::code('../x') === null && I18n::code('auto') === null);
@@ -62,7 +67,7 @@ unset($_GET['lang']);
 I18n::setLang('fr');
 $legacyFr = I18n::lang();
 I18n::setLang('en');
-check('language from the request', $reqLang === 'nl-NL' && $reqNl === 'nl-NL' && $reqBad === 'auto' && $legacyFr === 'fr-FR' && I18n::lang() === 'en-GB');
+check('language from the request', $reqLang === 'nl-NL' && $reqNl === 'nl-NL' && ($reqBad === 'auto' || I18n::isLang($reqBad)) /* the configured one, whatever the test database holds */ && $legacyFr === 'fr-FR' && I18n::lang() === 'en-GB');
 check('browser language matched', I18n::fromAcceptLanguage('fr-BE,fr;q=0.9,en;q=0.8') === 'fr-FR' && I18n::fromAcceptLanguage('nl-BE,nl;q=0.9') === 'nl-NL'
     && I18n::fromAcceptLanguage('ca-FR,ca;q=0.9') === 'ca-ES' && I18n::fromAcceptLanguage('es-MX,es;q=0.9') === 'es-ES'
     && I18n::fromAcceptLanguage('en-US,en;q=0.9') === 'en-US' && I18n::fromAcceptLanguage('en-AU,en;q=0.9') === 'en-GB'

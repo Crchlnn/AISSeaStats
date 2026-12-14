@@ -118,6 +118,7 @@ curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | grep -q 'Data (tables)' || fail 
 
 # Vessel chart: 90 days means 90 daily bars, even for a new station.
 curl -s "$BASE/api.php?q=counts&period=day&days=90" | grep -o '"t":"' | wc -l | grep -qx 90 || fail "90-day chart does not have 90 bars"
+curl -s "$BASE/api.php?q=counts&period=day&days=30" | grep -q '"trend":' || fail "vessel chart without its trend (1.3.3)"
 
 # Debug capture from the admin, then download.
 token=$(curl -s -c "$JAR" -b "$JAR" "$BASE/admin.php" | csrf)

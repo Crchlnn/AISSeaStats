@@ -629,3 +629,54 @@ pre.cmd {
     #da121a 6px
   );
 }
+
+
+/* TOP Routes geographic area selection */
+.route-area-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: 100%;
+  margin-top: 8px;
+}
+.route-area-tools .btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.route-area-tools .btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.route-area-status {
+  flex: 1 1 260px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.route-area-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: 100%;
+}
+.route-area-result code {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.route-area-result[hidden], .route-area-tools [hidden] { display: none; }
+
+/* While drawing on a touch screen, let the pointer gesture draw the area
+   instead of scrolling or panning the map. */
+.leaflet-container.route-area-drawing {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
