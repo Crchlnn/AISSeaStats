@@ -2,6 +2,21 @@
 
 Version anglaise : [CHANGELOG.md](../CHANGELOG.md).
 
+## 1.3.4 — 15/12/2026
+
+Nouveautés
+- Admin → Données → *Analyser les données* : une fenêtre en lecture seule qui liste les pointes de portée (un record très au-dessus de la portée habituelle de sa direction et des 3 directions de chaque côté), les positions trop lointaines (au-delà d'une limite proposée d'après les données, modifiable), les MMSI fantômes (entendus au plus deux fois sur un seul jour, il y a plus d'un jour ; navires nommés gardés sauf s'ils sont inclus) et les navires qui sautent (le plus de positions écartées sur 30 jours). L'admin coche ce qu'il faut supprimer et confirme ; la suppression se fait en une transaction, et les navires et la distance maximale de chaque heure et jour touchés sont recalculés
+- Admin → Station : l'environnement de la station (côte ou mer ; rivière, canal ou lac ; automatique, deviné d'après les bateaux fluviaux et les distances habituelles), qui règle les seuils ; en côte, les jours de propagation exceptionnelle ne sont pas touchés
+- MMSI exclus (issue #13, demandé par @andlil) : refusés dès l'arrivée, comptés comme « exclus » dans les messages écartés ; à l'ajout, ses données enregistrées peuvent aussi être supprimées
+- Les positions écartées (vitesse impossible, au-delà de la portée maximale) sont comptées par navire et par jour, gardées 90 jours
+- Plusieurs sites qui alimentent un même AISSeaStats sont détectés grâce à la position envoyée par AIS-catcher ; les contrôles de distance de l'analyse sont alors désactivés. Une station mobile n'a droit qu'aux contrôles par MMSI
+
+Modifications
+- La suppression d'un navire (Admin → Données) recalcule désormais les navires de toutes les heures où il a été vu (avant : seulement celles avec une distance), et les nouveaux navires de son premier jour
+- Espagnol : corrections de Victor R. (PR #12, via @kx1t), merci ! La moyenne sur 7 jours revient dans l'aide du graphique des navires, et « del período » dans l'export
+
+Base de données : migration 016 (tables mmsi_ban et reject_daily), appliquée au démarrage.
+
 ## 1.3.3 — 11/12/2026
 
 Nouveautés

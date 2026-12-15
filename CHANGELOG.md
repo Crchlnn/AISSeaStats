@@ -2,6 +2,21 @@
 
 French version: [docs/CHANGELOG.fr.md](docs/CHANGELOG.fr.md).
 
+## 1.3.4 — 2026-12-15
+
+New
+- Admin → Data → *Analyse the data*: a read-only window listing range spikes (a record far above the usual range of its direction and of the 3 directions on each side), far positions (beyond a limit suggested from the data, editable), ghost MMSIs (heard at most twice on a single day, over a day ago; named vessels kept unless included) and vessels that jump around (most positions left out in 30 days). The admin ticks what to remove and confirms; the removal is one transaction, and the vessels and furthest distance of each hour and day touched are computed again
+- Admin → Station: where the station is (coast or sea; river, canal or lake; automatic, guessed from inland vessels and usual distances), which sets the thresholds; on a coast, days of exceptional propagation are left alone
+- Excluded MMSIs (issue #13, asked by @andlil): refused on arrival, counted as "excluded" among the messages left out; adding one can also remove its stored data
+- Positions left out (impossible speed, beyond the maximum range) are counted per vessel and day, kept 90 days
+- Several sites feeding one AISSeaStats are detected from the position AIS-catcher sends with each post; the distance checks of the analysis are then turned off. A roaming station only gets the MMSI checks
+
+Changes
+- Removing one vessel (Admin → Data) now also computes again the vessels of every hour it was seen in (before: only the hours with a distance), and the new vessels of its first day
+- Spanish: fixes by Victor R. (PR #12, via @kx1t), thank you! The 7-day average is back in the vessel chart's help, and "del período" in the export
+
+Database: migration 016 (tables mmsi_ban and reject_daily), applied at start-up.
+
 ## 1.3.3 — 2026-12-11
 
 New

@@ -273,6 +273,7 @@ final class Worker
         self::deleteChunked('DELETE FROM signal_band WHERE day < ? LIMIT 5000', [gmdate('Y-m-d', $now - 400 * 86400)]);
         self::deleteChunked('DELETE FROM destination_change WHERE ts < ? LIMIT 5000', [$now - 400 * 86400]);
         self::deleteChunked('DELETE FROM vessel_alert WHERE ts < ? LIMIT 5000', [$now - 90 * 86400]);
+        self::deleteChunked('DELETE FROM reject_daily WHERE day < ? LIMIT 5000', [gmdate('Y-m-d', $now - 90 * 86400)]);
         Debug::purge($now);
         LoginGuard::purge($now);
         Enrich::purge($now);

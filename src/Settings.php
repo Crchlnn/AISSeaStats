@@ -34,6 +34,8 @@ final class Settings
             'station_roaming' => false,
             // 1.3.1: once a day, look on GitHub for a newer version (shown to the admin only).
             'update_check' => true,
+            // 1.3.4: where the station is, for the data analysis: 'auto' (guessed from the data), 'coast' or 'river'.
+            'station_env' => 'auto',
             'admin_hash' => '',
             'ingest_token_hash' => '',
             'rules' => Rules::defaults(),

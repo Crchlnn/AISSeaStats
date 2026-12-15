@@ -8,6 +8,7 @@ require __DIR__ . '/../src/bootstrap.php';
 \AISSeaStats\Web::privatePage(); // never on the public port (1.3.0)
 
 use AISSeaStats\Alert;
+use AISSeaStats\Cleanup;
 use AISSeaStats\DataReset;
 use AISSeaStats\Db;
 use AISSeaStats\Debug;
@@ -157,6 +158,8 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 Settings::set('enrich_enabled', isset($_POST['enrich_enabled']));
                 Settings::set('public_position_round', isset($_POST['public_position_round']));
                 Settings::set('station_roaming', isset($_POST['station_roaming']));
+                $env = (string) ($_POST['station_env'] ?? 'auto');
+                Settings::set('station_env', in_array($env, Cleanup::ENVIRONMENTS, true) ? $env : 'auto');
                 $updateWas = Update::enabled();
                 Settings::set('update_check', isset($_POST['update_check']));
                 if (!$updateWas && Update::enabled()) {
@@ -398,6 +401,33 @@ if ($action !== '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $flash[] = ['ok', I18n::t('admin.debuglog_deleted')];
                 break;
 
+            case 'cleanup':
+                // 1.3.4: what the admin picked in the data analysis; Cleanup::apply() runs the analysis again.
+                $pick = ['spikes' => isset($_POST['spikes']), 'ghosts' => isset($_POST['ghosts']),
+                    'include_named' => isset($_POST['include_named']),
+                    'exclude' => array_map('intval', array_filter((array) ($_POST['exclude'] ?? []), 'is_numeric'))];
+                if (isset($_POST['far_on']) && is_numeric($_POST['far'] ?? null) && (float) $_POST['far'] > 0) {
+                    $pick['far'] = (float) $_POST['far'];
+                }
+                $done = Cleanup::apply($pick, time());
+                $flash[] = ['ok', I18n::t('admin.cl_done', ['s' => I18n::num($done['spikes']), 'f' => I18n::num($done['far']),
+                    'g' => I18n::num($done['ghosts']), 'x' => I18n::num($done['excluded'])])];
+                break;
+
+            case 'ban_add':
+                $mmsi = (int) ($_POST['mmsi'] ?? 0);
+                if ($mmsi < 1 || $mmsi > 999999999) {
+                    throw new InvalidArgumentException(I18n::t('admin.invalid'));
+                }
+                Cleanup::ban($mmsi, (string) ($_POST['note'] ?? ''), isset($_POST['purge']), time());
+                $flash[] = ['ok', I18n::t(isset($_POST['purge']) ? 'admin.ban_added_purged' : 'admin.ban_added', ['m' => $mmsi])];
+                break;
+
+            case 'ban_remove':
+                $mmsi = (int) ($_POST['mmsi'] ?? 0);
+                $flash[] = Cleanup::unban($mmsi) ? ['ok', I18n::t('admin.ban_removed', ['m' => $mmsi])] : ['err', I18n::t('admin.invalid')];
+                break;
+
             case 'density_far':
                 $far = DataReset::farCells(true);
                 $flash[] = ['ok', I18n::t('admin.far_done', ['n' => I18n::num($far['cells'])])];
@@ -493,6 +523,18 @@ $ago = static function (?int $ts) use ($now): string {
 };
 $csrf = Web::e(Web::csrfToken());
 $form = static fn (string $action): string => '<input type="hidden" name="csrf" value="' . $csrf . '"><input type="hidden" name="action" value="' . $action . '">';
+// 1.3.4: an admin address that keeps the language picked in the menu.
+$adminUrl = static function (array $q = []): string {
+    $lang = isset($_GET['lang']) && is_string($_GET['lang']) ? I18n::code($_GET['lang']) : null;
+    $q = $q + ($lang !== null ? ['lang' => $lang] : []);
+    return 'admin.php' . ($q !== [] ? '?' . http_build_query($q) : '');
+};
+// 1.3.4: the data analysis, read only, shown in a dialog when asked for (Admin → Data).
+$analysis = null;
+if (isset($_GET['analyse'])) {
+    $farAsked = isset($_GET['far']) && is_numeric($_GET['far']) && (float) $_GET['far'] > 0 ? (float) $_GET['far'] : null;
+    $analysis = Cleanup::analyse(time(), $farAsked, isset($_GET['named']));
+}
 
 Page::open(I18n::t('nav.admin'), true);
 // Messages of the alerts, MQTT, notifications and debug forms are shown in their own card (the form returns there).
@@ -569,6 +611,12 @@ echo '</div>';
     <p class="help muted small"><?= $t('admin.position_round_help') ?></p>
     <label class="check"><input type="checkbox" name="station_roaming"<?= Settings::get('station_roaming') ? ' checked' : '' ?>> <?= $t('admin.roaming') ?></label>
     <p class="help muted small"><?= $t('admin.roaming_help') ?></p>
+    <div class="field"><label for="station_env"><?= $t('admin.env') ?></label>
+      <select id="station_env" name="station_env">
+        <option value="auto"<?= !in_array(Settings::get('station_env'), Cleanup::ENVIRONMENTS, true) ? ' selected' : '' ?>><?= $t('admin.env_auto', ['e' => I18n::t('admin.env_' . Cleanup::suggestEnvironment())]) ?></option>
+        <?php foreach (Cleanup::ENVIRONMENTS as $e): ?><option value="<?= $e ?>"<?= Settings::get('station_env') === $e ? ' selected' : '' ?>><?= $t('admin.env_' . $e) ?></option><?php endforeach; ?>
+      </select>
+      <span class="help"><?= $t('admin.env_help') ?></span></div>
     <label class="check"><input type="checkbox" name="update_check"<?= Update::enabled() ? ' checked' : '' ?>> <?= $t('admin.update_check') ?></label>
     <p class="help muted small"><?= $t('admin.update_check_help') ?></p>
     <div class="row">
@@ -1126,6 +1174,8 @@ $rxInfo = Settings::get('receiver_info');
 
 <section class="card" id="data">
   <h2><?= $t('admin.data') ?></h2>
+  <p class="muted small"><?= $t('admin.cl_intro') ?></p>
+  <p><a class="btn" href="<?= Web::e($adminUrl(['analyse' => 1]) . '#data') ?>"><?= $t('admin.cl_btn') ?></a></p>
   <form method="post" class="confirm" data-confirm="<?= $t('admin.delete_mmsi_confirm') ?>"><?= $form('delete_mmsi') ?>
     <div class="row">
       <div class="field"><label for="mmsi"><?= $t('admin.delete_mmsi') ?></label><input id="mmsi" name="mmsi" inputmode="numeric" pattern="\d{1,9}" required>
@@ -1144,6 +1194,111 @@ $rxInfo = Settings::get('receiver_info');
       <span class="help"><?= $t('admin.reset_help') ?></span></div>
     <p><button class="btn danger" type="submit"><?= $t('admin.reset_btn') ?></button></p>
   </form>
+</section>
+<?php if ($analysis !== null): $an = $analysis; $farA = $an['far']; ?>
+<dialog id="cleanup-dialog" class="vessel-dialog cleanup" aria-labelledby="cl-title" data-autoopen>
+  <div class="vd-inner">
+    <div class="vd-head"><div><h2 id="cl-title"><?= $t('admin.cl_title') ?></h2>
+      <p class="muted small"><?= $t('admin.cl_env', ['e' => I18n::t('admin.env_' . $an['env'])]) ?>
+        <?= in_array($an['env_setting'], Cleanup::ENVIRONMENTS, true) ? '' : $t('admin.cl_env_guess') ?></p></div>
+      <button type="button" class="icon-btn" data-close="cleanup-dialog" aria-label="<?= $t('vessel.close') ?>">✕</button></div>
+    <?php if ($an['mode'] !== 'full'): ?>
+      <p class="notice warn"><?= $t('admin.cl_mode_' . $an['mode']) ?>
+        <?php if ($an['mode'] === 'multisite'): ?><br><?= Web::e(implode(', ', array_map(static fn (array $x): string => ($x['id'] ?? '?') . ' (' . I18n::num($x['nm'], 1) . ' NM)', $an['sites']))) ?><?php endif; ?></p>
+    <?php endif; ?>
+    <p class="muted small"><?= $t('admin.cl_backup') ?> <a href="<?= Web::e($adminUrl() . '#exports') ?>"><?= $t('admin.exports') ?></a></p>
+
+    <?php if ($an['mode'] === 'full'): ?>
+    <form method="get" action="admin.php#data" class="cl-params">
+      <input type="hidden" name="analyse" value="1"><?php if (isset($_GET['lang']) && is_string($_GET['lang']) && I18n::code($_GET['lang']) !== null): ?><input type="hidden" name="lang" value="<?= Web::e((string) I18n::code($_GET['lang'])) ?>"><?php endif; ?>
+      <div class="field"><label for="cl-far"><?= $t('admin.cl_far_limit') ?></label>
+        <input id="cl-far" name="far" type="number" min="1" step="1" inputmode="numeric" value="<?= $farA['limit'] !== null ? Web::e((string) $farA['limit']) : '' ?>">
+        <span class="help"><?= $farA['suggested'] !== null ? $t('admin.cl_far_suggested', ['d' => I18n::num($farA['suggested'], 0)]) : $t('admin.cl_far_nodata') ?></span></div>
+      <label class="check"><input type="checkbox" name="named"<?= $an['include_named'] ? ' checked' : '' ?>> <?= $t('admin.cl_named') ?></label>
+      <p><button class="btn secondary" type="submit"><?= $t('admin.cl_recount') ?></button></p>
+    </form>
+    <?php endif; ?>
+
+    <form method="post" action="<?= Web::e($adminUrl() . '#data') ?>" class="confirm" data-confirm="<?= $t('admin.cl_confirm') ?>"><?= $form('cleanup') ?>
+      <?php if ($farA !== null && $farA['limit'] !== null): ?><input type="hidden" name="far" value="<?= Web::e((string) $farA['limit']) ?>"><?php endif; ?>
+      <?php if ($an['include_named']): ?><input type="hidden" name="include_named" value="1"><?php endif; ?>
+
+      <?php if ($an['mode'] === 'full'): ?>
+      <h3 class="sub"><?= $t('admin.cl_spikes') ?> <span class="muted">(<?= I18n::num(count($an['spikes']), 0) ?>)</span></h3>
+      <p class="muted small"><?= $t('admin.cl_spikes_help') ?></p>
+      <?php if ($an['spikes'] === []): ?><p class="small"><?= $t('admin.cl_none') ?></p><?php else: ?>
+        <div class="table-wrap"><table class="table"><thead><tr><th><?= $t('admin.cl_dir') ?></th><th class="r"><?= $t('admin.cl_dist') ?></th><th class="r"><?= $t('admin.cl_usual') ?></th><th><?= $t('admin.cl_day') ?></th><th><?= $t('admin.cl_vessel') ?></th></tr></thead><tbody>
+          <?php foreach (array_slice($an['spikes'], 0, 10) as $sp): ?>
+            <tr><td><?= (int) $sp['sector'] * 10 ?>–<?= (int) $sp['sector'] * 10 + 10 ?>°</td><td class="r"><?= I18n::num($sp['dist'], 1) ?> NM</td><td class="r"><?= I18n::num($sp['usual'], 1) ?> NM</td>
+              <td><?= Web::e($sp['day']) ?></td><td><?= $sp['name'] !== null ? Web::e($sp['name']) . ' · ' : '' ?><?= (int) $sp['mmsi'] ?></td></tr>
+          <?php endforeach; ?>
+        </tbody></table></div>
+        <label class="check"><input type="checkbox" name="spikes" checked> <?= $t('admin.cl_spikes_do', ['n' => I18n::num(count($an['spikes']), 0)]) ?></label>
+      <?php endif; ?>
+
+      <h3 class="sub"><?= $t('admin.cl_far') ?></h3>
+      <?php if ($farA['counts'] === null): ?><p class="small"><?= $t('admin.cl_far_nodata') ?></p><?php else: $fc = $farA['counts']; $farTotal = array_sum($fc); ?>
+        <p class="muted small"><?= $t('admin.cl_far_help', ['d' => I18n::num((float) $farA['limit'], 0)]) ?></p>
+        <?php if ($farTotal === 0): ?><p class="small"><?= $t('admin.cl_none') ?></p><?php else: ?>
+          <ul class="small cl-counts">
+            <?php foreach (['records', 'vessel_days', 'positions', 'cells', 'passages'] as $k): if ($fc[$k] > 0): ?><li><?= $t('admin.cl_far_' . $k, ['n' => I18n::num($fc[$k], 0)]) ?></li><?php endif; endforeach; ?>
+          </ul>
+          <label class="check"><input type="checkbox" name="far_on"> <?= $t('admin.cl_far_do', ['d' => I18n::num((float) $farA['limit'], 0)]) ?></label>
+        <?php endif; ?>
+      <?php endif; ?>
+      <?php endif; ?>
+
+      <h3 class="sub"><?= $t('admin.cl_ghosts') ?> <span class="muted">(<?= I18n::num($an['ghosts']['count'], 0) ?>)</span></h3>
+      <p class="muted small"><?= $t('admin.cl_ghosts_help') ?></p>
+      <?php if ($an['ghosts']['count'] === 0): ?><p class="small"><?= $t('admin.cl_none') ?></p><?php else: ?>
+        <div class="table-wrap"><table class="table"><thead><tr><th>MMSI</th><th><?= $t('admin.cl_name') ?></th><th class="r"><?= $t('admin.cl_msgs') ?></th><th><?= $t('admin.cl_day') ?></th></tr></thead><tbody>
+          <?php foreach ($an['ghosts']['sample'] as $g): ?>
+            <tr><td><?= (int) $g['mmsi'] ?></td><td><?= ($g['name'] ?? '') !== '' ? Web::e((string) $g['name']) : '<span class="muted">–</span>' ?></td><td class="r"><?= (int) $g['msgs'] ?></td>
+              <td><?= Web::e((new DateTimeImmutable('@' . (int) $g['first_seen']))->setTimezone(Settings::timezone())->format('Y-m-d')) ?></td></tr>
+          <?php endforeach; ?>
+        </tbody></table></div>
+        <label class="check"><input type="checkbox" name="ghosts" checked> <?= $t('admin.cl_ghosts_do', ['n' => I18n::num($an['ghosts']['count'], 0)]) ?></label>
+      <?php endif; ?>
+
+      <h3 class="sub"><?= $t('admin.cl_jumpers') ?> <span class="muted">(<?= I18n::num(count($an['jumpers']), 0) ?>)</span></h3>
+      <p class="muted small"><?= $t('admin.cl_jumpers_help') ?></p>
+      <?php if ($an['jumpers'] === []): ?><p class="small"><?= $t('admin.cl_none') ?></p><?php else: ?>
+        <div class="table-wrap"><table class="table"><thead><tr><th><?= $t('admin.cl_exclude') ?></th><th>MMSI</th><th><?= $t('admin.cl_name') ?></th><th class="r"><?= $t('admin.cl_speed') ?></th><th class="r"><?= $t('admin.cl_beyond') ?></th><th class="r"><?= $t('admin.cl_msgs') ?></th></tr></thead><tbody>
+          <?php foreach ($an['jumpers'] as $j): ?>
+            <tr><td><input type="checkbox" name="exclude[]" value="<?= (int) $j['mmsi'] ?>" aria-label="<?= $t('admin.cl_exclude') ?> <?= (int) $j['mmsi'] ?>"></td><td><?= (int) $j['mmsi'] ?></td>
+              <td><?= $j['name'] !== null && $j['name'] !== '' ? Web::e($j['name']) : '<span class="muted">–</span>' ?></td><td class="r"><?= I18n::num($j['speed'], 0) ?></td><td class="r"><?= I18n::num($j['far'], 0) ?></td><td class="r"><?= I18n::num($j['msgs'], 0) ?></td></tr>
+          <?php endforeach; ?>
+        </tbody></table></div>
+        <p class="muted small"><?= $t('admin.cl_exclude_help') ?></p>
+      <?php endif; ?>
+
+      <p class="cl-actions"><button class="btn danger" type="submit"><?= $t('admin.cl_apply') ?></button>
+        <button class="btn secondary" type="button" data-close="cleanup-dialog"><?= $t('admin.cl_cancel') ?></button></p>
+    </form>
+  </div>
+</dialog>
+<?php endif; ?>
+
+<section class="card" id="excluded">
+  <h2><?= $t('admin.ban_title') ?></h2>
+  <p class="muted small"><?= $t('admin.ban_help') ?></p>
+  <form method="post" class="confirm" data-confirm="<?= $t('admin.ban_confirm') ?>"><?= $form('ban_add') ?>
+    <div class="row">
+      <div class="field"><label for="ban-mmsi">MMSI</label><input id="ban-mmsi" name="mmsi" inputmode="numeric" pattern="\d{1,9}" required></div>
+      <div class="field"><label for="ban-note"><?= $t('admin.ban_note') ?></label><input id="ban-note" name="note" maxlength="64"></div>
+    </div>
+    <label class="check"><input type="checkbox" name="purge" checked> <?= $t('admin.ban_purge') ?></label>
+    <p><button class="btn" type="submit"><?= $t('admin.ban_add') ?></button></p>
+  </form>
+  <?php $bans = Cleanup::bans(); if ($bans !== []): ?>
+    <div class="table-wrap"><table class="table"><thead><tr><th>MMSI</th><th><?= $t('admin.cl_name') ?></th><th><?= $t('admin.ban_note') ?></th><th><?= $t('admin.cl_day') ?></th><th></th></tr></thead><tbody>
+      <?php foreach ($bans as $b): ?>
+        <tr><td><?= $b['mmsi'] ?></td><td><?= $b['name'] !== null ? Web::e($b['name']) : '<span class="muted">–</span>' ?></td><td><?= $b['note'] !== null ? Web::e($b['note'] === 'jumps' ? I18n::t('admin.ban_jumps') : $b['note']) : '' ?></td>
+          <td><?= Web::e((new DateTimeImmutable('@' . $b['ts']))->setTimezone(Settings::timezone())->format('Y-m-d')) ?></td>
+          <td class="r"><form method="post"><?= $form('ban_remove') ?><input type="hidden" name="mmsi" value="<?= $b['mmsi'] ?>"><button class="btn secondary small" type="submit"><?= $t('admin.ban_remove') ?></button></form></td></tr>
+      <?php endforeach; ?>
+    </tbody></table></div>
+  <?php else: ?><p class="small muted"><?= $t('admin.ban_empty') ?></p><?php endif; ?>
 </section>
 <?php
 ?>

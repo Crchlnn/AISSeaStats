@@ -226,6 +226,7 @@ Newest first. Details, fixes and database changes for each version: [CHANGELOG.m
 
 | Version | Date | What's new |
 |---|---|---|
+| 1.3.4 | 2026-12-15 | **Data analysis and clean-up** in Admin → Data: range spikes, far positions, ghost MMSIs and vessels that jump around, shown first and removed only when confirmed, with thresholds for a river or a coast; **excluded MMSIs**, refused on arrival (issue #13); several sites feeding one AISSeaStats are detected; Spanish fixes by Victor R. (PR #12) |
 | 1.3.3 | 2026-12-11 | Trend line on the Vessels seen chart: the 7-day average of vessels a day, leaving out today (not over yet) and days without any message (receiver off), so an outage does not look like a drop in traffic (issue #11) |
 | 1.3.2 | 2026-12-09 | Area selection on the Top routes map for the admin: draw a box and copy its coordinates, for AIS-catcher's community map (contribution by @Phil353556, PR #10); better Dutch and Spanish translations (@kx1t, PR #9) |
 | 1.3.1 | 2026-12-03 | **Seven languages** with a language menu on every page (Catalan, English GB and US, Spanish, French, Dutch, Brazilian Portuguese; contribution by @kx1t, PR #7); **fleet composition** donuts (flags and types); passage explorer with 50 to 2,000 rows a page and a row number to jump to; new version notice for the admin; the density map no longer zooms out for a few far wrong cells (and the admin can remove them); after a save, the admin page comes back to its card; clearer receiver errors and step-by-step AIS-catcher API setup |
@@ -329,6 +330,17 @@ Step by step (1.3.1):
 **New version notice (1.3.1).** Once a day the worker reads the list of AISSeaStats versions on GitHub (an anonymous request to `api.github.com`; nothing about your station is sent). When a newer version is out, the admin's status card says so with the update command, and a line at the bottom of the statistics page tells you (only when you are logged in as admin; visitors never see it). Turn it off in Admin → Station: *Tell me when a new version is out*.
 
 **After a save (1.3.1)**, the admin page comes back to the card you saved, with its message in the card, instead of the top of the page.
+
+**Data analysis and clean-up (1.3.4).** Admin → Data → *Analyse the data* opens a window that only reads; nothing changes until you tick what to remove and confirm, and the removal is done all at once (all or nothing). Export first if you want a copy (Admin → Exports).
+
+- **Range spikes**: a range record far above the usual range of its direction and of the 3 directions on each side (the usual range is the 90th percentile of the direction's daily records). A direction along a river keeps its own long range; a single record pointing far over land stands out. Removing it also sets that vessel's distances of that day, at or beyond it, to unknown, and removes its positions there.
+- **Far positions**: beyond a distance in NM, suggested from the station's data (the furthest daily distance of 99 % of the vessel days, ×1.5 on a river, ×2 on a coast) and editable; the window counts the range records, vessel days, positions, density entries and passages beyond it.
+- **Ghost MMSIs**: heard at most twice, on a single day, over a day ago (usually a corrupted message); base stations and aids to navigation are left out, and named vessels unless you include them.
+- **Vessels that jump around**: the most positions left out in the last 30 days (impossible speed, beyond the maximum range; counted from 1.3.4); tick *Exclude* to remove them and refuse their messages from now on.
+
+After a removal, the vessels and furthest distance of each hour and day touched are computed again, so the charts stay right. **Where the station is** (Admin → Station: coast or sea, river, canal or lake, or automatic, guessed from inland vessels and usual distances) sets the thresholds: on a river long distances are wrong; on a coast reception can carry far over the sea, a spike must stand out more, and days of exceptional propagation are left alone. A **roaming station** only gets the MMSI checks. When posts come from **several places** more than 2 NM apart (AIS-catcher's position, last 30 days), distances, measured from one station position, would be wrong for the other sites: the distance checks are turned off and the sites are listed.
+
+**Excluded MMSIs (1.3.4).** Admin → Excluded MMSIs: messages from these MMSIs are refused on arrival (counted as "excluded" among the messages left out), for a transmitter that jumps around or a test MMSI. Adding one can also remove what is already stored about it; *Allow again* takes it off the list.
 
 **Very large vessels and tows.** A towboat or pusher often declares the length of its whole convoy (a 15 m boat pushing barges sends 250 m). Since 1.2.1 it is not tagged *very large*, nor taken for the largest vessel in the records: AIS types 31, 32 and 52, inland push-tow and pusher codes, and any vessel seen with the navigational status "towing" or "pushing ahead". The rule has an option to count them anyway.
 

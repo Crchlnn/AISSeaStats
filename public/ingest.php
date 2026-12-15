@@ -78,10 +78,12 @@ try {
             if ($info !== null) {
                 Receiver::keepInfo($info, time());
             }
-            $pos = Settings::get('station_roaming') ? Receiver::envelopePosition($decoded['envelope']) : null;
-            if ($pos !== null) {
+            $pos = Receiver::envelopePosition($decoded['envelope']);
+            if ($pos !== null && Settings::get('station_roaming')) {
                 Receiver::moveStation($pos[0], $pos[1], time());
                 $ingest->useStation($pos[0], $pos[1]);
+            } elseif ($pos !== null) {
+                Receiver::noteSite($pos[0], $pos[1], $station, time()); // 1.3.4: several sites feeding this one?
             }
         } catch (Throwable $e) {
             error_log('[aisseastats] ingest envelope: ' . $e->getMessage());

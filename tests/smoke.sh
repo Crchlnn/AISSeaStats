@@ -195,6 +195,8 @@ curl -s -c "$JAR" -b "$JAR" --data-urlencode "csrf=$token" -d action=receiver --
 # 1.3.1: bigger passage pages; admin pages keep their security headers; a language code saved before 1.3.1 still works.
 curl -s "$BASE/api.php?q=passages&days=30&limit=2000" | grep -q '"limit":2000' || fail "passage page size"
 curl -s -D - -o /dev/null -b "$JAR" "$BASE/admin.php" | grep -qi '^content-security-policy:' || fail "admin page without its security headers"
+curl -s -b "$JAR" "$BASE/admin.php?analyse=1" | grep -q 'id="cleanup-dialog"' || fail "data analysis dialog (1.3.4)"
+curl -s -b "$JAR" "$BASE/admin.php" | grep -q 'id="excluded"' || fail "excluded MMSIs card (1.3.4)"
 curl -s "$BASE/?lang=fr" | grep -q '<html lang="fr-FR"' || fail "old language code not understood"
 curl -s -D - -o /dev/null "$BASE/?lang=nl-NL" | grep -qi '^set-cookie:' && fail "language choice set a cookie"
 

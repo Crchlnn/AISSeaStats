@@ -43,5 +43,9 @@ You should get an answer within a week.
   visitor is kept in local storage and in the address (`?lang=`), never in a cookie; only codes of the files in
   `lang/` are accepted. The admin and setup pages send the same security headers as the statistics page
   (Content-Security-Policy, X-Frame-Options), checked by the smoke test.
+- 1.3.4: the data clean-up and the excluded MMSIs are in the admin only (private port, session, CSRF token on each
+  form); the analysis only reads, and a removal needs the admin's confirmation and runs in one transaction.
+  The places posts come from (AIS-catcher's position, rounded to 4 decimals) are kept 30 days in the settings,
+  only to tell several sites apart; they are never shown on the public page.
 - Exported CSV files guard against formula injection: a text cell starting with `=`, `+`, `-` or `@` is prefixed
   with an apostrophe.

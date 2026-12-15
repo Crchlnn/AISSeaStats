@@ -201,7 +201,7 @@ if (getenv('DB_HOST')) {
     Db::waitReady(60);
     Migrator::run();
     foreach (['vessel', 'stats_hourly', 'stats_daily', 'vessel_hourly', 'vessel_daily', 'msgtype_daily', 'position',
-        'passage', 'range_polar', 'setting', 'zone'] as $t) {
+        'passage', 'range_polar', 'setting', 'zone', 'mmsi_ban', 'reject_daily'] as $t) {
         Db::pdo()->exec("TRUNCATE TABLE {$t}");
     }
     Settings::flush();
@@ -1065,6 +1065,113 @@ check('flag from MMSI when not sent', $v['country'] === 'NL');
     foreach ($keepPolar as $row) {
         Db::run('INSERT INTO range_polar (' . implode(', ', array_keys($row)) . ') VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')', array_values($row));
     }
+
+    // ---------- 1.3.4: data analysis and clean-up ----------
+    $keepSt = [Settings::get('station_lat'), Settings::get('station_lon'), Settings::get('station_env'), Settings::get('feed_sites'), Settings::get('station_roaming')];
+    DataReset::all();
+    Settings::set('station_lat', 51.9);
+    Settings::set('station_lon', 4.0);
+    Settings::set('station_roaming', false);
+    Settings::set('feed_sites', null);
+    Settings::set('station_env', 'river');
+    $tz = Settings::timezone();
+    $cNow = time();
+    $today = new DateTimeImmutable('today', $tz);
+    $dayOf = static fn (int $k): string => $today->modify("-$k days")->format('Y-m-d');
+    // 20 days of ordinary records: 8 NM in every direction, 14 NM along the river (sectors 9 and 27).
+    for ($k = 1; $k <= 20; $k++) {
+        for ($sec = 0; $sec < 36; $sec++) {
+            $d = in_array($sec, [9, 27], true) ? 14.0 : 8.0;
+            Db::run('INSERT INTO range_polar (day, sector, max_dist_nm, mmsi, ts) VALUES (?, ?, ?, ?, ?)', [$dayOf($k), $sec, $d - ($k % 3) * 0.5, 211000000 + $sec, $cNow - $k * 86400]);
+        }
+    }
+    // One wrong position: 60 NM east (sector 9) on day 4, by vessel 244000001.
+    Db::run('UPDATE range_polar SET max_dist_nm = 60, mmsi = 244000001 WHERE day = ? AND sector = 9', [$dayOf(4)]);
+    $dayTs = (new DateTimeImmutable($dayOf(4), $tz))->getTimestamp() + 3600 * 12;
+    $farLat = 51.9;
+    $farLon = 4.0 + 60 / (60 * cos(deg2rad(51.9)));
+    Db::run('INSERT INTO vessel (mmsi, name, first_seen, last_seen, msgs, max_dist_nm, vclass) VALUES (244000001, ?, ?, ?, 500, 60, ?)', ['RIVER ONE', $cNow - 30 * 86400, $cNow - 3600, 'A']);
+    Db::run('INSERT INTO vessel_daily (day, mmsi, msgs, max_dist_nm) VALUES (?, 244000001, 50, 60), (?, 244000001, 50, 6)', [$dayOf(4), $dayOf(5)]);
+    Db::run('INSERT INTO vessel_hourly (hour_ts, mmsi, max_dist_nm) VALUES (?, 244000001, 60)', [intdiv($dayTs, 3600) * 3600]);
+    Db::run('INSERT INTO stats_daily (day, msgs, vessels, max_dist_nm) VALUES (?, 100, 1, 60), (?, 100, 1, 6)', [$dayOf(4), $dayOf(5)]);
+    Db::run('INSERT INTO stats_hourly (hour_ts, msgs, vessels, max_dist_nm) VALUES (?, 10, 1, 60)', [intdiv($dayTs, 3600) * 3600]);
+    Db::run('INSERT INTO position (mmsi, minute, lat, lon) VALUES (244000001, ?, ?, ?), (244000001, ?, 51.95, 4.05)', [intdiv($dayTs, 60), $farLat, $farLon, intdiv($dayTs, 60) + 5]);
+    // 60 ordinary vessel days within 10 NM, for the far limit.
+    for ($i = 0; $i < 60; $i++) {
+        Db::run('INSERT INTO vessel_daily (day, mmsi, msgs, max_dist_nm) VALUES (?, ?, 10, ?)', [$dayOf(1 + $i % 15), 230000000 + $i, 2 + ($i % 9)]);
+    }
+    // Ghosts: two unnamed MMSIs heard once two days ago, one named, one too recent, one base station.
+    foreach ([[205000001, null, $cNow - 2 * 86400], [205000002, null, $cNow - 3 * 86400], [205000003, 'NAMED GHOST', $cNow - 2 * 86400],
+        [205000004, null, $cNow - 3600], [2050005, null, $cNow - 2 * 86400]] as [$gm, $gn, $gts]) {
+        Db::run('INSERT INTO vessel (mmsi, name, first_seen, last_seen, msgs, vclass) VALUES (?, ?, ?, ?, 1, ?)', [$gm, $gn, $gts, $gts, $gm === 2050005 ? 'BASE' : 'A']);
+        Db::run('INSERT INTO vessel_daily (day, mmsi, msgs) VALUES (?, ?, 1)', [(new DateTimeImmutable('@' . $gts))->setTimezone($tz)->format('Y-m-d'), $gm]);
+    }
+    // A vessel that jumps around: 12 positions left out in the last days.
+    Db::run('INSERT INTO reject_daily (day, mmsi, speed, far) VALUES (?, 236000009, 9, 3), (?, 236000010, 2, 0)', [$dayOf(1), $dayOf(1)]);
+    Db::run('INSERT INTO vessel (mmsi, name, first_seen, last_seen, msgs, vclass) VALUES (236000009, ?, ?, ?, 900, ?)', ['JUMPY', $cNow - 9 * 86400, $cNow - 600, 'A']);
+
+    $an = AISSeaStats\Cleanup::analyse($cNow);
+    $spk = $an['spikes'];
+    check('cleanup: one range spike, the river kept', count($spk) === 1 && $spk[0]['sector'] === 9 && $spk[0]['dist'] === 60.0 && $spk[0]['mmsi'] === 244000001 && $spk[0]['name'] === 'RIVER ONE');
+    check('cleanup: far limit from the data', $an['far']['suggested'] !== null && $an['far']['suggested'] >= 10.0 && $an['far']['suggested'] < 60.0
+        && $an['far']['counts']['records'] >= 1 && $an['far']['counts']['positions'] === 1);
+    check('cleanup: ghosts (unnamed, old, not infrastructure)', $an['ghosts']['count'] === 2 && AISSeaStats\Cleanup::ghosts($cNow, true)['count'] === 3);
+    check('cleanup: jumpers', count($an['jumpers']) === 1 && $an['jumpers'][0]['mmsi'] === 236000009 && $an['jumpers'][0]['speed'] === 9);
+    // Nothing changes until applied.
+    check('cleanup: analysis reads only', (int) Db::value('SELECT COUNT(*) FROM range_polar') === 720 && (int) Db::value('SELECT COUNT(*) FROM vessel') === 7);
+
+    $done = AISSeaStats\Cleanup::apply(['spikes' => true, 'ghosts' => true, 'exclude' => [236000009, 999999999]], $cNow);
+    check('cleanup: applied', $done['spikes'] === 1 && $done['ghosts'] === 2 && $done['excluded'] === 1);
+    check('cleanup: spike gone, its traces too', (int) Db::value('SELECT COUNT(*) FROM range_polar WHERE max_dist_nm > 20') === 0
+        && Db::value('SELECT max_dist_nm FROM vessel_daily WHERE mmsi = 244000001 AND day = ?', [$dayOf(4)]) === null
+        && (int) Db::value('SELECT COUNT(*) FROM position WHERE mmsi = 244000001') === 1
+        && (float) Db::value('SELECT max_dist_nm FROM vessel WHERE mmsi = 244000001') === 6.0
+        && (float) Db::value('SELECT max_dist_nm FROM stats_daily WHERE day = ?', [$dayOf(4)]) < 10 /* the other vessels of that day */
+        && Db::value('SELECT max_dist_nm FROM stats_hourly WHERE hour_ts = ?', [intdiv($dayTs, 3600) * 3600]) === null);
+    check('cleanup: ghosts and the jumper removed and excluded', (int) Db::value('SELECT COUNT(*) FROM vessel WHERE mmsi IN (205000001, 205000002, 236000009)') === 0
+        && (int) Db::value('SELECT COUNT(*) FROM vessel WHERE mmsi IN (205000003, 205000004, 2050005)') === 3
+        && array_column(AISSeaStats\Cleanup::bans(), 'mmsi') === [236000009] && AISSeaStats\Cleanup::jumpers($cNow) === []);
+
+    // An excluded MMSI is refused on arrival.
+    $ing = new Ingest($cNow);
+    $res = $ing->process([['mmsi' => 236000009, 'type' => 1, 'lat' => 51.91, 'lon' => 4.01, 'rxuxtime' => $cNow], ['mmsi' => 244000002, 'type' => 1, 'lat' => 51.91, 'lon' => 4.01, 'rxuxtime' => $cNow]]);
+    check('excluded MMSI refused', ($res['rejected']['banned'] ?? 0) === 1 && $res['accepted'] === 1
+        && (int) Db::value('SELECT COUNT(*) FROM vessel WHERE mmsi = 236000009') === 0);
+    check('unban', AISSeaStats\Cleanup::unban(236000009) && AISSeaStats\Cleanup::bans() === []);
+    AISSeaStats\Cleanup::ban(244000002, "test\x07 transmitter", true, $cNow);
+    check('ban with its data', (int) Db::value('SELECT COUNT(*) FROM vessel WHERE mmsi = 244000002') === 0 && AISSeaStats\Cleanup::bans()[0]['note'] === 'test transmitter');
+
+    // Positions left out are counted per vessel and day.
+    $ing = new Ingest($cNow);
+    $ing->process([['mmsi' => 244000003, 'type' => 1, 'lat' => 51.91, 'lon' => 4.01, 'rxuxtime' => $cNow - 60],
+        ['mmsi' => 244000003, 'type' => 1, 'lat' => 52.9, 'lon' => 4.01, 'rxuxtime' => $cNow - 30]]);
+    check('rejects per vessel', (int) Db::value('SELECT speed FROM reject_daily WHERE mmsi = 244000003') === 1);
+
+    // Far limit applied.
+    $far = AISSeaStats\Cleanup::apply(['far' => 9.0], $cNow);
+    check('cleanup: far applied', $far['far'] > 0 && (int) Db::value('SELECT COUNT(*) FROM vessel_daily WHERE max_dist_nm > 9') === 0
+        && (int) Db::value('SELECT COUNT(*) FROM range_polar WHERE max_dist_nm > 9') === 0);
+
+    // Coast: an exceptional propagation day is left alone. Roaming and several sites: distances are not touched.
+    Settings::set('station_env', 'coast');
+    check('cleanup: coast is more tolerant', AISSeaStats\Cleanup::spikes('coast') === [] || AISSeaStats\Cleanup::spikes('coast')[0]['dist'] > 40);
+    Settings::set('station_roaming', true);
+    $an = AISSeaStats\Cleanup::analyse($cNow);
+    check('cleanup: roaming, MMSIs only', $an['mode'] === 'roaming' && $an['spikes'] === [] && $an['far'] === null);
+    Settings::set('station_roaming', false);
+    AISSeaStats\Receiver::noteSite(51.9, 4.0, 'here', $cNow);
+    check('one site', AISSeaStats\Cleanup::mode($cNow) === 'full');
+    AISSeaStats\Receiver::noteSite(52.4, 4.6, 'there', $cNow);
+    check('several sites', AISSeaStats\Cleanup::mode($cNow) === 'multisite' && count(AISSeaStats\Receiver::otherSites($cNow)) === 1
+        && AISSeaStats\Cleanup::analyse($cNow)['far'] === null);
+
+    DataReset::all();
+    Db::pdo()->exec('TRUNCATE TABLE mmsi_ban');
+    Settings::set('station_lat', $keepSt[0]);
+    Settings::set('station_lon', $keepSt[1]);
+    Settings::set('station_env', $keepSt[2] ?? 'auto');
+    Settings::set('feed_sites', $keepSt[3]);
+    Settings::set('station_roaming', (bool) $keepSt[4]);
 }
 
 echo "{$pass} passed, {$fail} failed\n";

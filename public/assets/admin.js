@@ -104,3 +104,17 @@
   while (flash.firstChild) { card.insertBefore(flash.firstChild, at); }
   card.scrollIntoView({ block: 'start' });
 })();
+
+// 1.3.4: the data analysis opens by itself when the page was asked for it; closing it drops the request from the
+// address, so reloading the page does not open it again.
+(function () {
+  'use strict';
+  var d = document.querySelector('dialog[data-autoopen]');
+  if (!d) { return; }
+  if (!d.open) { d.showModal(); }
+  d.addEventListener('close', function () {
+    var u = new URL(location.href);
+    ['analyse', 'far', 'named'].forEach(function (k) { u.searchParams.delete(k); });
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  });
+})();

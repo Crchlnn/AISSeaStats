@@ -61,7 +61,12 @@ final class Ingest
     private array $debugRows = [];
 
     /** Reasons a message or a position is left out (1.2.2), as reported by process() and kept in the ingest log. */
-    public const REJECT_REASONS = ['mmsi', 'time', 'invalid', 'range', 'speed'];
+    public const REJECT_REASONS = ['mmsi', 'time', 'invalid', 'range', 'speed', 'banned'];
+
+    /** @var array<int, true> MMSIs excluded by the admin (1.3.4) */
+    private array $banned = [];
+    /** @var array<string, array{0: int, 1: int}> day|mmsi => [positions at an impossible speed, beyond the range] (1.3.4) */
+    private array $rejDaily = [];
 
     /** @var array{received:int, accepted:int, rejected_positions:int, unconfirmed_range:int, vessels:int, rejected:array<string, int>} */
     private array $stats = ['received' => 0, 'accepted' => 0, 'rejected_positions' => 0, 'unconfirmed_range' => 0, 'vessels' => 0, 'rejected' => []];
@@ -76,6 +81,11 @@ final class Ingest
         $this->maxRange = (float) Settings::get('max_range_nm');
         $this->gap = max(10, (int) Settings::get('passage_gap_min')) * 60;
         $this->tz = Settings::timezone();
+        try {
+            $this->banned = array_fill_keys(array_map('intval', array_column(Db::all('SELECT mmsi FROM mmsi_ban'), 'mmsi')), true);
+        } catch (\PDOException) {
+            $this->banned = []; // before migration 016
+        }
         $debug = Debug::config();
         if (Debug::active($debug, $this->now)) {
             $this->debugMmsi = array_flip($debug['mmsi']);
@@ -150,6 +160,10 @@ final class Ingest
             $mmsi = isset($m['mmsi']) && is_numeric($m['mmsi']) ? (int) $m['mmsi'] : 0;
             if ($mmsi < 1 || $mmsi > 999999999) {
                 $this->reject('mmsi');
+                continue;
+            }
+            if (isset($this->banned[$mmsi])) {
+                $this->reject('banned'); // excluded by the admin (1.3.4)
                 continue;
             }
             $m['_ts'] = $this->timestamp($m);
@@ -271,6 +285,7 @@ final class Ingest
         $this->polar = [];
         $this->sigBand = [];
         $this->destChanges = [];
+        $this->rejDaily = [];
     }
 
     /** @param array<string, mixed> $m */
@@ -439,6 +454,7 @@ final class Ingest
             if ($dist > $this->maxRange) {
                 $this->stats['rejected_positions']++;
                 $this->reject('range');
+                $this->rejDaily[$day . '|' . $mmsi][1] = ($this->rejDaily[$day . '|' . $mmsi][1] ?? 0) + 1;
                 return;
             }
             $brg = Geo::bearing($this->stLat, $this->stLon, $lat, $lon);
@@ -457,6 +473,7 @@ final class Ingest
                 if ($implied > $maxKn) {
                     $this->stats['rejected_positions']++;
                     $this->reject('speed');
+                    $this->rejDaily[$day . '|' . $mmsi][0] = ($this->rejDaily[$day . '|' . $mmsi][0] ?? 0) + 1;
                     return;
                 }
             }
@@ -705,6 +722,14 @@ final class Ingest
     {
         self::bulk('INSERT INTO debug_msg (ts, mmsi, type, raw) VALUES %s', $this->debugRows, 100);
         $this->debugRows = [];
+        $rows = [];
+        foreach ($this->rejDaily as $key => $n) {
+            [$day, $mmsi] = explode('|', $key);
+            $rows[] = [$day, (int) $mmsi, (int) ($n[0] ?? 0), (int) ($n[1] ?? 0)];
+        }
+        self::bulk('INSERT INTO reject_daily (day, mmsi, speed, far) VALUES %s
+            ON DUPLICATE KEY UPDATE speed = speed + VALUES(speed), far = far + VALUES(far)', $rows);
+        $this->rejDaily = [];
         $vrows = [];
         foreach (array_keys($this->dirty) as $mmsi) {
             $v = $this->vessels[$mmsi];

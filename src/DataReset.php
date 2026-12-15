@@ -13,7 +13,7 @@ final class DataReset
     public const COLLECTED = [
         'vessel', 'stats_hourly', 'stats_daily', 'vessel_hourly', 'vessel_daily', 'msgtype_daily', 'position',
         'passage', 'range_polar', 'ingest_log', 'traffic_cell', 'signal_band', 'destination_change', 'vessel_alert',
-        'debug_msg',
+        'debug_msg', 'reject_daily',
     ];
 
     /** Progress marks computed from those tables, started again from scratch. */
@@ -47,33 +47,82 @@ final class DataReset
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         try {
-            $days = array_column(Db::all('SELECT day FROM vessel_daily WHERE mmsi = ?', [$mmsi]), 'day');
-            $hours = array_map('intval', array_column(
-                Db::all('SELECT hour_ts FROM vessel_hourly WHERE mmsi = ? AND max_dist_nm IS NOT NULL', [$mmsi]),
-                'hour_ts'
-            ));
-            foreach (['vessel', 'vessel_daily', 'vessel_hourly', 'position', 'passage', 'range_polar',
-                'destination_change', 'vessel_alert', 'debug_msg'] as $table) {
-                Db::run("DELETE FROM {$table} WHERE mmsi = ?", [$mmsi]);
-            }
-            foreach (array_chunk($hours, 500) as $chunk) {
-                $in = implode(',', array_fill(0, count($chunk), '?'));
-                Db::run("UPDATE stats_hourly h SET h.max_dist_nm = (SELECT MAX(x.max_dist_nm) FROM vessel_hourly x WHERE x.hour_ts = h.hour_ts),
-                         h.vessels = (SELECT COUNT(*) FROM vessel_hourly x WHERE x.hour_ts = h.hour_ts)
-                         WHERE h.hour_ts IN ($in)", $chunk);
-            }
-            foreach (array_chunk($days, 500) as $chunk) {
-                $in = implode(',', array_fill(0, count($chunk), '?'));
-                Db::run("UPDATE stats_daily d SET d.max_dist_nm = (SELECT MAX(x.max_dist_nm) FROM vessel_daily x WHERE x.day = d.day),
-                         d.vessels = (SELECT COUNT(*) FROM vessel_daily x WHERE x.day = d.day)
-                         WHERE d.day IN ($in)", $chunk);
-            }
+            self::vessels([$mmsi]);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
         }
         return $known;
+    }
+
+    /**
+     * Remove several vessels at once (1.3.4: the data clean-up, excluded MMSIs), inside the caller's transaction.
+     * Same as vessel() for each one; the counts of the hours and days they were seen in, and the new vessels of the
+     * day each one was first seen, are computed once at the end.
+     * @param array<int, int> $mmsis
+     * @return int vessels that were known
+     */
+    public static function vessels(array $mmsis): int
+    {
+        $mmsis = array_values(array_unique(array_filter(array_map('intval', $mmsis), static fn (int $m): bool => $m >= 1 && $m <= 999999999)));
+        $known = 0;
+        $days = [];
+        $hours = [];
+        $newByDay = [];
+        $tz = Settings::timezone();
+        foreach (array_chunk($mmsis, 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            foreach (Db::all("SELECT first_seen FROM vessel WHERE mmsi IN ($in)", $chunk) as $r) {
+                $known++;
+                $d = (new \DateTimeImmutable('@' . (int) $r['first_seen']))->setTimezone($tz)->format('Y-m-d');
+                $newByDay[$d] = ($newByDay[$d] ?? 0) + 1;
+            }
+            foreach (Db::all("SELECT DISTINCT day FROM vessel_daily WHERE mmsi IN ($in)", $chunk) as $r) {
+                $days[(string) $r['day']] = true;
+            }
+            foreach (Db::all("SELECT DISTINCT hour_ts FROM vessel_hourly WHERE mmsi IN ($in)", $chunk) as $r) {
+                $hours[(int) $r['hour_ts']] = true;
+            }
+            foreach (['vessel', 'vessel_daily', 'vessel_hourly', 'position', 'passage', 'range_polar',
+                'destination_change', 'vessel_alert', 'debug_msg', 'reject_daily'] as $table) {
+                Db::run("DELETE FROM {$table} WHERE mmsi IN ($in)", $chunk);
+            }
+        }
+        self::recountHours(array_keys($hours));
+        self::recountDays(array_map('strval', array_keys($days)));
+        foreach ($newByDay as $d => $n) {
+            Db::run('UPDATE stats_daily SET new_vessels = GREATEST(0, CAST(new_vessels AS SIGNED) - ?) WHERE day = ?', [$n, $d]);
+        }
+        return $known;
+    }
+
+    /**
+     * Vessels and furthest distance of these hours, from the vessels left.
+     * @param array<int, int> $hours
+     */
+    public static function recountHours(array $hours): void
+    {
+        foreach (array_chunk($hours, 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            Db::run("UPDATE stats_hourly h SET h.max_dist_nm = (SELECT MAX(x.max_dist_nm) FROM vessel_hourly x WHERE x.hour_ts = h.hour_ts),
+                     h.vessels = (SELECT COUNT(*) FROM vessel_hourly x WHERE x.hour_ts = h.hour_ts)
+                     WHERE h.hour_ts IN ($in)", $chunk);
+        }
+    }
+
+    /**
+     * Vessels and furthest distance of these days, from the vessels left.
+     * @param array<int, string> $days
+     */
+    public static function recountDays(array $days): void
+    {
+        foreach (array_chunk($days, 500) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            Db::run("UPDATE stats_daily d SET d.max_dist_nm = (SELECT MAX(x.max_dist_nm) FROM vessel_daily x WHERE x.day = d.day),
+                     d.vessels = (SELECT COUNT(*) FROM vessel_daily x WHERE x.day = d.day)
+                     WHERE d.day IN ($in)", $chunk);
+        }
     }
 
     /**

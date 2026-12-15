@@ -247,6 +247,65 @@ final class Receiver
         }
     }
 
+    /** 1.3.4: two posts less than this apart come from the same site. */
+    public const SITE_SAME_NM = 2.0;
+    public const SITE_KEEP_S = 30 * 86400;
+
+    /**
+     * The places posts come from (AIS-catcher's position), kept 30 days, to tell when several sites feed one
+     * AISSeaStats: distances are measured from one station position, so the data analysis then leaves them alone.
+     * Written at most every 10 minutes per site.
+     */
+    public static function noteSite(float $lat, float $lon, ?string $id, int $now): void
+    {
+        $sites = Settings::get('feed_sites');
+        $sites = is_array($sites) ? array_values(array_filter($sites, 'is_array')) : [];
+        $found = false;
+        foreach ($sites as &$s) {
+            if (Geo::distanceNm((float) $s['lat'], (float) $s['lon'], $lat, $lon) <= self::SITE_SAME_NM) {
+                $found = true;
+                if ((int) $s['last'] >= $now - 600) {
+                    return;
+                }
+                $s['last'] = $now;
+                $s['id'] = $id !== null ? mb_substr($id, 0, 32) : ($s['id'] ?? null);
+                break;
+            }
+        }
+        unset($s);
+        if (!$found) {
+            $sites[] = ['lat' => round($lat, 4), 'lon' => round($lon, 4), 'id' => $id !== null ? mb_substr($id, 0, 32) : null, 'first' => $now, 'last' => $now];
+        }
+        $sites = array_values(array_filter($sites, static fn (array $s): bool => (int) $s['last'] >= $now - self::SITE_KEEP_S));
+        usort($sites, static fn (array $a, array $b): int => (int) $b['last'] <=> (int) $a['last']);
+        Settings::set('feed_sites', array_slice($sites, 0, 20));
+    }
+
+    /**
+     * Sites seen in the last 30 days that are more than 2 NM from the station's position (1.3.4).
+     * @return array<int, array{lat: float, lon: float, id: ?string, nm: float}>
+     */
+    public static function otherSites(int $now): array
+    {
+        $lat = Settings::get('station_lat');
+        $lon = Settings::get('station_lon');
+        $sites = Settings::get('feed_sites');
+        if (!is_numeric($lat) || !is_numeric($lon) || !is_array($sites)) {
+            return [];
+        }
+        $out = [];
+        foreach ($sites as $s) {
+            if (!is_array($s) || (int) ($s['last'] ?? 0) < $now - self::SITE_KEEP_S) {
+                continue;
+            }
+            $nm = Geo::distanceNm((float) $lat, (float) $lon, (float) $s['lat'], (float) $s['lon']);
+            if ($nm > self::SITE_SAME_NM) {
+                $out[] = ['lat' => (float) $s['lat'], 'lon' => (float) $s['lon'], 'id' => $s['id'] ?? null, 'nm' => round($nm, 1)];
+            }
+        }
+        return $out;
+    }
+
     public static function purge(int $now): void
     {
         Db::run('DELETE FROM receiver_metric WHERE minute < ? LIMIT 50000', [intdiv($now - self::KEEP_DAYS * 86400, 60)]);

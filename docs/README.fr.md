@@ -165,6 +165,7 @@ La plus récente en premier. Détail, corrections et évolutions de la base pour
 
 | Version | Date | Nouveautés |
 |---|---|---|
+| 1.3.4 | 15/12/2026 | **Analyse et nettoyage des données** dans Admin → Données : pointes de portée, positions trop lointaines, MMSI fantômes et navires qui sautent, montrés d'abord et supprimés seulement après confirmation, avec des seuils pour une rivière ou une côte ; **MMSI exclus**, refusés dès l'arrivée (issue #13) ; détection de plusieurs sites qui alimentent un même AISSeaStats ; corrections de l'espagnol par Victor R. (PR #12) |
 | 1.3.3 | 11/12/2026 | Courbe de tendance sur le graphique Navires vus : moyenne sur 7 jours des navires par jour, sans aujourd'hui (pas fini) ni les jours sans aucun message (récepteur coupé), pour qu'une panne ne ressemble pas à une baisse du trafic (issue #11) |
 | 1.3.2 | 09/12/2026 | Sélection de zone sur la carte Top routes pour l'admin : tracer un rectangle et copier ses coordonnées, pour la carte communautaire d'AIS-catcher (contribution de @Phil353556, PR #10) ; traductions néerlandaise et espagnole améliorées (@kx1t, PR #9) |
 | 1.3.1 | 03/12/2026 | **Sept langues** avec un menu de langue sur chaque page (catalan, anglais GB et US, espagnol, français, néerlandais, portugais du Brésil ; contribution de @kx1t, PR #7) ; **composition de la flotte** en anneaux (pavillons et types) ; explorateur de passages de 50 à 2 000 lignes par page, avec un numéro de ligne où sauter ; avis de nouvelle version pour l'admin ; la carte de densité ne dézoome plus à cause de quelques cases lointaines erronées (et l'admin peut les supprimer) ; après un enregistrement, l'admin revient sur sa carte ; erreurs du récepteur plus claires et mise en place pas à pas de l'API d'AIS-catcher |
@@ -213,6 +214,18 @@ Lancez les commandes `docker compose` depuis le dossier d'installation (celui qu
 | Mot de passe admin perdu | `docker compose exec app php bin/reset-admin.php` |
 | Arrêter (données conservées) | `docker compose down` |
 | Tout supprimer | `docker compose down -v` |
+
+## Nouveautés 1.3.4
+
+- **Analyse des données** (Admin → Données → *Analyser les données*) : une fenêtre qui ne fait que lire ; rien ne change tant que vous n'avez pas coché ce qu'il faut supprimer et confirmé, et la suppression se fait en une fois (tout ou rien). Faites un export avant si vous voulez une copie (Admin → Exports).
+  - **Pointes de portée** : un record très au-dessus de la portée habituelle de sa direction et des 3 directions de chaque côté (la portée habituelle est le 90e centile des records quotidiens de la direction). Une direction le long d'une rivière garde sa grande portée ; un record isolé qui pointe loin au-dessus des terres ressort. Le supprimer rend aussi inconnues les distances de ce navire ce jour-là, à cette valeur ou au-delà, et retire ses positions concernées.
+  - **Positions trop lointaines** : au-delà d'une distance en NM, proposée d'après vos données (la distance maximale quotidienne de 99 % des jours-navire, ×1,5 en rivière, ×2 en côte) et modifiable ; la fenêtre compte les records, jours-navire, positions, entrées de densité et passages concernés.
+  - **MMSI fantômes** : entendus au plus deux fois, sur un seul jour, il y a plus d'un jour (en général un message corrompu) ; stations de base et aides à la navigation exclues, ainsi que les navires nommés sauf si vous les incluez.
+  - **Navires qui sautent** : le plus de positions écartées sur 30 jours (vitesse impossible, au-delà de la portée maximale ; comptées depuis la 1.3.4) ; cochez *Exclure* pour les supprimer et refuser leurs messages désormais.
+  - Après une suppression, les navires et la distance maximale de chaque heure et jour touchés sont recalculés : les graphiques restent justes.
+- **Environnement de la station** (Admin → Station : côte ou mer, rivière, canal ou lac, ou automatique, deviné d'après les bateaux fluviaux et les distances habituelles) : il règle les seuils. En rivière, les grandes distances sont fausses ; en côte, la réception peut porter loin au-dessus de la mer, une pointe doit ressortir davantage, et les jours de propagation exceptionnelle ne sont pas touchés. Une **station mobile** n'a droit qu'aux contrôles par MMSI. Quand les envois viennent de **plusieurs endroits** à plus de 2 NM les uns des autres (position d'AIS-catcher, 30 derniers jours), les distances, mesurées depuis une seule position, seraient fausses pour les autres sites : les contrôles de distance sont désactivés et les sites sont listés.
+- **MMSI exclus** (Admin → MMSI exclus, issue #13) : les messages de ces MMSI sont refusés dès l'arrivée (comptés comme « exclus » dans les messages écartés). À l'ajout, une case permet de supprimer aussi ce qui est déjà enregistré ; *Réautoriser* le retire de la liste.
+- **Espagnol** : corrections de Victor R. (via @kx1t).
 
 ## Nouveautés 1.3.3
 
